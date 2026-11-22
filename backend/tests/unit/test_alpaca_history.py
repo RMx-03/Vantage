@@ -143,3 +143,44 @@ def test_provider_failures_are_typed(response: httpx.Response, message: str) -> 
         )
     assert err.value.code == "MARKET_DATA_PROVIDER_FAILED"
     assert err.value.safe_message == message
+
+
+@respx.mock
+def test_a_ten_year_fifty_name_fetch_never_holds_every_bar_at_once() -> None:
+    import json
+    import tracemalloc
+
+    from app.providers.alpaca import XNYS
+
+    grid = [s.date() for s in XNYS.sessions_in_range("2014-01-02", "2023-12-29")]
+    names = [f"S{i:02d}" for i in range(50)] + ["SPY"]
+    rows = [
+        (n, {**_bar(d, 10.0, 11.0), "t": f"{d.isoformat()}T15:00:00Z"})
+        for n in names
+        for d in grid
+    ]
+    pages = []
+    for k in range(0, len(rows), 10_000):
+        chunk: dict[str, list[dict[str, Any]]] = {}
+        for name, bar in rows[k : k + 10_000]:
+            chunk.setdefault(name, []).append(bar)
+        token = f"p{k // 10_000 + 1}" if k + 10_000 < len(rows) else None
+        pages.append(json.dumps({"bars": chunk, "next_page_token": token}).encode())
+    del rows
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        token = request.url.params.get("page_token", "p0")
+        return httpx.Response(200, content=pages[int(token[1:])])
+
+    respx.get(URL).mock(side_effect=handler)
+    tracemalloc.start()
+    try:
+        inputs = _provider().fetch_daily_history(
+            tuple(names[:-1]), "SPY", grid[0], grid[-1], RETRIEVED
+        )
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert inputs.close_adj.shape == (len(grid), 51)
+    assert not np.isnan(inputs.close_adj).any()
+    assert peak < 40 * 2**20, f"peak {peak / 2**20:.0f} MB"

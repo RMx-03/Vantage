@@ -11,7 +11,7 @@ attribute, repr, message or log line.
 
 import math
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -199,51 +199,71 @@ class AlpacaMarketProvider:
         )
         grid = [s.date() for s in XNYS.sessions_in_range(start, effective_end)]
         index = {session: i for i, session in enumerate(grid)}
+        column = {name: j for j, name in enumerate(unique)}
+        opens, closes, dollar_volume = (
+            np.full((len(grid), len(unique)), np.nan) for _ in range(3)
+        )
         try:
             deadline = self._http.deadline(HISTORY_BUDGET_SECONDS)
-            raw = self._fetch(unique, start, clamp, "raw", deadline, _HISTORY_MAX_PAGES)
-            adjusted = self._fetch(
-                unique, start, clamp, "all", deadline, _HISTORY_MAX_PAGES
-            )
-            columns = {
-                name: self._history_columns(raw, adjusted, name, index)
-                for name in unique
-            }
+            # Each page goes straight into the arrays, so only one page of
+            # parsed bars is alive at a time (51 names x 10 years as dicts
+            # would hold about 120 MB on a 512 MB dyno).
+            for adjustment in ("raw", "all"):
+                pages = self._pages(
+                    unique, start, clamp, adjustment, deadline, _HISTORY_MAX_PAGES
+                )
+                for page in pages:
+                    for symbol, bars in page.items():
+                        j = column.get(symbol)
+                        if j is None:
+                            continue
+                        for bar in bars:
+                            self._fill(
+                                bar,
+                                j,
+                                adjustment == "raw",
+                                index,
+                                opens,
+                                closes,
+                                dollar_volume,
+                            )
         except ProviderHttpError as err:
             raise fail(ERROR_CODE, _MESSAGES, err) from None
-        names = (*symbols, benchmark)
+        picked = [column[n] for n in (*symbols, benchmark)]
         return HistoryInputs(
             symbols=tuple(symbols),
             benchmark=benchmark,
             sessions=np.array(grid, dtype="datetime64[D]"),
-            open_adj=np.column_stack([columns[n][0] for n in names]),
-            close_adj=np.column_stack([columns[n][1] for n in names]),
-            dollar_volume=np.column_stack([columns[n][2] for n in names]),
+            open_adj=opens[:, picked],
+            close_adj=closes[:, picked],
+            dollar_volume=dollar_volume[:, picked],
             provider=self.name,
             retrieved_at=retrieved_at,
         )
 
     @staticmethod
-    def _history_columns(
-        raw: _Bars, adjusted: _Bars, symbol: str, index: dict[date, int]
-    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        opens, closes, dollar_volume = (np.full(len(index), np.nan) for _ in range(3))
-        for source, is_raw in ((adjusted, False), (raw, True)):
-            for bar in source.get(symbol, []):
-                if not isinstance(bar, dict):
-                    raise ProviderHttpError("malformed")
-                session = _parse_session(bar.get("t"))
-                if session is None:
-                    raise ProviderHttpError("malformed")
-                i = index.get(session)
-                if i is None:
-                    continue
-                if is_raw:
-                    volume = _number(bar.get("v"), allow_zero=True)
-                    dollar_volume[i] = _number(bar.get("c")) * volume
-                else:
-                    opens[i], closes[i] = _number(bar.get("o")), _number(bar.get("c"))
-        return opens, closes, dollar_volume
+    def _fill(
+        bar: object,
+        j: int,
+        is_raw: bool,
+        index: dict[date, int],
+        opens: np.ndarray,
+        closes: np.ndarray,
+        dollar_volume: np.ndarray,
+    ) -> None:
+        if not isinstance(bar, dict):
+            raise ProviderHttpError("malformed")
+        session = _parse_session(bar.get("t"))
+        if session is None:
+            raise ProviderHttpError("malformed")
+        i = index.get(session)
+        if i is None:
+            return
+        if is_raw:
+            volume = _number(bar.get("v"), allow_zero=True)
+            dollar_volume[i, j] = _number(bar.get("c")) * volume
+        else:
+            opens[i, j], closes[i, j] = _number(bar.get("o")), _number(bar.get("c"))
 
     def _fetch(
         self,
@@ -254,6 +274,21 @@ class AlpacaMarketProvider:
         deadline: float,
         max_pages: int = _MAX_PAGES,
     ) -> _Bars:
+        merged: _Bars = {}
+        for page in self._pages(symbols, start, end, adjustment, deadline, max_pages):
+            for sym, bars in page.items():
+                merged.setdefault(sym, []).extend(bars)
+        return merged
+
+    def _pages(
+        self,
+        symbols: list[str],
+        start: date,
+        end: datetime,
+        adjustment: str,
+        deadline: float,
+        max_pages: int,
+    ) -> Iterator[_Bars]:
         params = {
             "symbols": ",".join(symbols),
             "timeframe": "1Day",
@@ -264,7 +299,6 @@ class AlpacaMarketProvider:
             "end": end.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "adjustment": adjustment,
         }
-        merged: _Bars = {}
         for _ in range(max_pages):
             payload = self._http.get_json(BARS_URL, params=params, deadline=deadline)
             if not isinstance(payload, dict):
@@ -272,15 +306,18 @@ class AlpacaMarketProvider:
             page = payload.get("bars") or {}
             if not isinstance(page, dict):
                 raise ProviderHttpError("malformed")
+            bars_by_symbol: _Bars = {}
             for sym, bars in page.items():
                 if bars is None:
                     continue
                 if not isinstance(bars, list):
                     raise ProviderHttpError("malformed")
-                merged.setdefault(str(sym).upper(), []).extend(bars)
+                bars_by_symbol.setdefault(str(sym).upper(), []).extend(bars)
             token = payload.get("next_page_token")
+            del payload, page
+            yield bars_by_symbol
             if not token:
-                return merged
+                return
             if not isinstance(token, str):
                 raise ProviderHttpError("malformed")
             params = {**params, "page_token": token}
