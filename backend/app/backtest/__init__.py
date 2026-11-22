@@ -135,6 +135,18 @@ def run_experiment(spec: ExperimentSpec, inputs: HistoryInputs) -> ExperimentRes
         record_trades=False,
     )
     findings += liquidity_findings(main, inputs)
+    for j in np.flatnonzero(main.deferred_fills):
+        findings.append(
+            Finding(
+                code="REBALANCE_WAITED",
+                message=f"{inputs.names[j]} had no open on "
+                f"{main.deferred_fills[j]} session(s) when a rebalance was due; "
+                "the whole rebalance, including every other name, waited until "
+                "each name involved had an open.",
+                symbol=inputs.names[j],
+                count=int(main.deferred_fills[j]),
+            )
+        )
     if not main.trades:
         findings.append(
             Finding(

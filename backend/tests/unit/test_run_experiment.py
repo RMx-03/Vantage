@@ -171,3 +171,22 @@ def test_stored_trades_are_capped_but_counted(monkeypatch: pytest.MonkeyPatch) -
     assert capped.trades == full.trades[:4]
     assert capped.trade_count == full.trade_count
     assert capped.metrics == full.metrics
+
+
+def test_a_rebalance_that_waits_for_a_halted_name_is_a_finding() -> None:
+    closes = _walk(200)
+    closes[1:4, 0] = NAN  # S0 has no open when the first fill is due
+    inputs = _inputs(closes)
+    result = run_experiment(_spec(inputs, 1), inputs)
+    waited = [f for f in result.findings if f.code == "REBALANCE_WAITED"]
+    assert [(f.symbol, f.count) for f in waited] == [("S0", 3)]
+    assert "every other name" in waited[0].message
+    assert result.research_status == ResearchStatus.REVIEW
+
+
+def test_a_gap_while_no_rebalance_is_due_is_not_a_wait() -> None:
+    closes = _walk(200)
+    closes[50:53, 0] = NAN  # held, but buy-and-hold has nothing to fill then
+    inputs = _inputs(closes)
+    result = run_experiment(_spec(inputs, 1), inputs)
+    assert not [f for f in result.findings if f.code == "REBALANCE_WAITED"]
