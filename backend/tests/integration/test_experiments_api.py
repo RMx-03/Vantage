@@ -228,6 +228,10 @@ def test_csv_export_escapes_formula_cells(client, executor, make_user) -> None:
     assert {"spec", "metrics", "series", "trade", "version"} <= sections
     nav = [r for r in rows if r["section"] == "series" and r["field"] == "nav"]
     assert nav and float(nav[0]["value"]) > 0
+    # Stored fills are capped, so the export states how many the run made.
+    shown = sum(r["section"] == "trade" and r["field"] == "shares" for r in rows)
+    count = next(r for r in rows if r["field"] == "trade_count")
+    assert int(count["value"]) == shown > 0
     # Numbers are data, not formulas: negative values stay numeric.
     for row in rows:
         value = row["value"]

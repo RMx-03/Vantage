@@ -151,6 +151,8 @@ def _rows(record: ExperimentRecord) -> Iterator[tuple[str, Any, Any, str, Any]]:
     if result is not None:
         yield "result", None, None, "research_status", result.research_status.value
         yield "result", None, None, "result_hash", result.result_hash
+        # Trades below are the first stored fills; this is how many the run made.
+        yield "result", None, None, "trade_count", result.trade_count
         for section, metrics in (
             ("metrics", result.metrics),
             ("benchmark_metrics", result.benchmark_metrics),
