@@ -3,6 +3,10 @@ from typing import Any
 from app.domain.research import AIInterpretation, NewsItem, ResearchMetric
 
 PROMPT_VERSION = "research-interpretation-v3"
+# Gemini does not enforce maxLength, so the prompt has to state the schema's limit.
+SUMMARY_MAX_CHARS: int = AIInterpretation.model_json_schema()["properties"]["summary"][
+    "maxLength"
+]
 SYSTEM_INSTRUCTION = (
     "You summarize supplied historical US-equity research facts. "
     "Use only supplied metrics and evidence IDs. In summary, every warning, and "
@@ -16,8 +20,13 @@ SYSTEM_INSTRUCTION = (
     "ratings. Do not personalize to a reader's portfolio, risk tolerance, "
     "financial situation, or goals; do not make suitability claims. Do not "
     "provide target prices, guarantees, risk-free claims, return predictions, "
-    "or statements of certain future performance. Summarize historical "
-    "observations only. If evidence is inadequate, abstain. When abstained is "
+    "or statements of certain future performance. Never write the words buy, "
+    "sell, hold, rating, upgrade, downgrade, price target, or target price, even "
+    "when the evidence uses them; refer to such items only as analyst "
+    "commentary, without saying which way it pointed. Summarize historical "
+    "observations only. Keep summary to at most four short sentences and under "
+    f"{SUMMARY_MAX_CHARS} characters; cite the most relevant evidence rather "
+    "than describing every item. If evidence is inadequate, abstain. When abstained is "
     "true, sentiment_label must be unavailable, sentiment_score must be null, "
     "evidence_ids must be empty, attribution must be null, and abstention_reason "
     "must be exactly one of MODEL_UNAVAILABLE, MODEL_OUTPUT_INVALID. When abstained is "
