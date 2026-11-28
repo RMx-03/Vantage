@@ -9,14 +9,17 @@ Keys travel only in request headers. They are held by the HTTP client and appear
 attribute, repr, message or log line.
 """
 
+import math
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
 import httpx
+import numpy as np
 
+from app.backtest.inputs import HistoryInputs
 from app.domain.errors import VantageError
 from app.domain.research import DailyBar, MarketSnapshot, NewsItem, NewsSnapshot
 from app.providers.http import ProviderHttp, ProviderHttpError, RateLimiter, fail
@@ -48,6 +51,8 @@ ERROR_CODE = "MARKET_DATA_PROVIDER_FAILED"
 SIP_DELAY = timedelta(minutes=16)
 ADJUSTMENT_STATE = "split_and_dividend_adjusted"
 _MAX_PAGES = 20
+_HISTORY_MAX_PAGES = 100  # 51 names x 10 years is about 15 pages of 10,000 bars
+HISTORY_BUDGET_SECONDS = 90.0
 _NY = ZoneInfo("America/New_York")
 
 _MESSAGES = {
@@ -61,6 +66,16 @@ _MESSAGES = {
 _EMPTY_MESSAGE = "No market prices were available for the requested symbol."
 
 _Bars = dict[str, list[dict[str, Any]]]
+
+
+def _number(value: object, *, allow_zero: bool = False) -> float:
+    """A finite positive number from a bar field, else the response is unreadable."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise ProviderHttpError("malformed")
+    number = float(value)
+    if not math.isfinite(number) or number < 0 or (number == 0 and not allow_zero):
+        raise ProviderHttpError("malformed")
+    return number
 
 
 def _parse_session(value: object) -> date | None:
@@ -162,6 +177,94 @@ class AlpacaMarketProvider:
                 context[name] = validated
         return snapshot.model_copy(update={"context_bars": context})
 
+    def fetch_daily_history(
+        self,
+        symbols: tuple[str, ...],
+        benchmark: str,
+        start: date,
+        end: date,
+        retrieved_at: datetime,
+    ) -> HistoryInputs:
+        """Daily history for a simulation: adjusted prices and raw dollar volume.
+
+        Sessions come from the XNYS calendar; a name without a bar on a session is
+        NaN there. Gaps, late listings and early ends are judged by the experiment,
+        not here, so every caller sees the same rules.
+        """
+        unique = list(dict.fromkeys((*symbols, benchmark)))
+        session_close = XNYS.session_close(end).to_pydatetime().astimezone(UTC)
+        clamp = min(session_close, self._now().astimezone(UTC) - SIP_DELAY)
+        effective_end = (
+            end if clamp >= session_close else latest_completed_xnys_session(clamp)
+        )
+        grid = [s.date() for s in XNYS.sessions_in_range(start, effective_end)]
+        index = {session: i for i, session in enumerate(grid)}
+        column = {name: j for j, name in enumerate(unique)}
+        opens, closes, dollar_volume = (
+            np.full((len(grid), len(unique)), np.nan) for _ in range(3)
+        )
+        try:
+            deadline = self._http.deadline(HISTORY_BUDGET_SECONDS)
+            # Each page goes straight into the arrays, so only one page of
+            # parsed bars is alive at a time (51 names x 10 years as dicts
+            # would hold about 120 MB on a 512 MB dyno).
+            for adjustment in ("raw", "all"):
+                pages = self._pages(
+                    unique, start, clamp, adjustment, deadline, _HISTORY_MAX_PAGES
+                )
+                for page in pages:
+                    for symbol, bars in page.items():
+                        j = column.get(symbol)
+                        if j is None:
+                            continue
+                        for bar in bars:
+                            self._fill(
+                                bar,
+                                j,
+                                adjustment == "raw",
+                                index,
+                                opens,
+                                closes,
+                                dollar_volume,
+                            )
+        except ProviderHttpError as err:
+            raise fail(ERROR_CODE, _MESSAGES, err) from None
+        picked = [column[n] for n in (*symbols, benchmark)]
+        return HistoryInputs(
+            symbols=tuple(symbols),
+            benchmark=benchmark,
+            sessions=np.array(grid, dtype="datetime64[D]"),
+            open_adj=opens[:, picked],
+            close_adj=closes[:, picked],
+            dollar_volume=dollar_volume[:, picked],
+            provider=self.name,
+            retrieved_at=retrieved_at,
+        )
+
+    @staticmethod
+    def _fill(
+        bar: object,
+        j: int,
+        is_raw: bool,
+        index: dict[date, int],
+        opens: np.ndarray,
+        closes: np.ndarray,
+        dollar_volume: np.ndarray,
+    ) -> None:
+        if not isinstance(bar, dict):
+            raise ProviderHttpError("malformed")
+        session = _parse_session(bar.get("t"))
+        if session is None:
+            raise ProviderHttpError("malformed")
+        i = index.get(session)
+        if i is None:
+            return
+        if is_raw:
+            volume = _number(bar.get("v"), allow_zero=True)
+            dollar_volume[i, j] = _number(bar.get("c")) * volume
+        else:
+            opens[i, j], closes[i, j] = _number(bar.get("o")), _number(bar.get("c"))
+
     def _fetch(
         self,
         symbols: list[str],
@@ -169,7 +272,23 @@ class AlpacaMarketProvider:
         end: datetime,
         adjustment: str,
         deadline: float,
+        max_pages: int = _MAX_PAGES,
     ) -> _Bars:
+        merged: _Bars = {}
+        for page in self._pages(symbols, start, end, adjustment, deadline, max_pages):
+            for sym, bars in page.items():
+                merged.setdefault(sym, []).extend(bars)
+        return merged
+
+    def _pages(
+        self,
+        symbols: list[str],
+        start: date,
+        end: datetime,
+        adjustment: str,
+        deadline: float,
+        max_pages: int,
+    ) -> Iterator[_Bars]:
         params = {
             "symbols": ",".join(symbols),
             "timeframe": "1Day",
@@ -180,23 +299,25 @@ class AlpacaMarketProvider:
             "end": end.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "adjustment": adjustment,
         }
-        merged: _Bars = {}
-        for _ in range(_MAX_PAGES):
+        for _ in range(max_pages):
             payload = self._http.get_json(BARS_URL, params=params, deadline=deadline)
             if not isinstance(payload, dict):
                 raise ProviderHttpError("malformed")
             page = payload.get("bars") or {}
             if not isinstance(page, dict):
                 raise ProviderHttpError("malformed")
+            bars_by_symbol: _Bars = {}
             for sym, bars in page.items():
                 if bars is None:
                     continue
                 if not isinstance(bars, list):
                     raise ProviderHttpError("malformed")
-                merged.setdefault(str(sym).upper(), []).extend(bars)
+                bars_by_symbol.setdefault(str(sym).upper(), []).extend(bars)
             token = payload.get("next_page_token")
+            del payload, page
+            yield bars_by_symbol
             if not token:
-                return merged
+                return
             if not isinstance(token, str):
                 raise ProviderHttpError("malformed")
             params = {**params, "page_token": token}
