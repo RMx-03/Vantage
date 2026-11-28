@@ -292,3 +292,22 @@ def test_unusable_dates_are_explained_and_create_nothing(
         assert response.json()["detail"]["code"] == "VALIDATION_ERROR"
         assert message in response.json()["detail"]["message"]
     assert client.get(BASE, headers=_headers(user)).json() == []
+
+
+def test_a_range_before_alpaca_history_names_the_earliest_start(
+    client, make_user, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "MARKET_PROVIDER", "alpaca")
+    user = make_user("api-exp-pre-history")
+    spec = {**SPEC, "start": "2016-01-04", "end": "2019-12-31"}
+    for path in (f"{BASE}/plan", BASE):
+        response = client.post(path, json=spec, headers=_headers(user))
+        assert response.status_code == 400, response.text
+        message = response.json()["detail"]["message"]
+        assert "price history starts on 2016-01-04" in message
+        assert "on or after 2016-01-05" in message  # one warm-up session
+    assert client.get(BASE, headers=_headers(user)).json() == []
+    ok = {**spec, "start": "2016-01-05"}
+    assert (
+        client.post(f"{BASE}/plan", json=ok, headers=_headers(user)).status_code == 200
+    )

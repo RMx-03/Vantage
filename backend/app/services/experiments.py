@@ -34,7 +34,11 @@ from app.domain.experiments import (
 )
 from app.domain.research import ResearchStatus, WorkflowStatus
 from app.providers.contracts import HistoryProvider
-from app.providers.registry import default_registry, history_provider
+from app.providers.registry import (
+    default_registry,
+    history_first_session,
+    history_provider,
+)
 from app.repositories.experiments import ExperimentRepository
 from app.services.run_executor import RunExecutor
 from app.services.sessions import latest_completed_xnys_session
@@ -206,7 +210,10 @@ class ExperimentService:
                 "The dates are invalid: end must follow start, within ten years.",
             ) from None
         try:
-            plan_experiment(resolved)  # refuse an unusable range before any row exists
+            # Refuse an unusable range before any row exists.
+            plan_experiment(
+                resolved, first_session=history_first_session(settings.MARKET_PROVIDER)
+            )
         except PlanRangeError as exc:
             raise _error("VALIDATION_ERROR", str(exc)) from None
         return resolved
