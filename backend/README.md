@@ -88,6 +88,7 @@ Starting or replaying can be refused with an HTTP error, and no experiment is cr
 - `409`: `EXPERIMENT_IN_FLIGHT` (one running experiment per owner), `EXPERIMENT_QUOTA_REACHED`, `EXPERIMENT_STORAGE_FULL`, `EXPERIMENT_NOT_REPLAYABLE`
 - `429` `RUN_CAPACITY_EXCEEDED` and `503` `SERVICE_DRAINING`, with `Retry-After: 5`
 - `503` `PROVIDER_NOT_CONFIGURED`: the market provider cannot serve daily history
+- `400` `VALIDATION_ERROR`: the dates cannot be simulated. The message names the earliest usable start. The strategy's warm-up must fit inside the trading calendar (about the last 20 years) and, with Alpaca, inside its daily history, which starts on 2016-01-04. Planning applies the same check
 
 A finished experiment stores its inputs (compressed, hashed) in Postgres so replay is exact. The `versions` map records the engine, metrics and template versions, code revision, provider, retrieval time and both hashes. The question, hypothesis and notes never reach logs, traces or a model.
 

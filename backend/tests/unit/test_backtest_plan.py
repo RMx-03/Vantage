@@ -105,3 +105,29 @@ def test_a_start_without_room_for_warm_up_names_the_earliest_start() -> None:
         plan_experiment(spec.model_copy(update={"start": earliest})).fetch_start
         == first
     )
+
+
+def test_a_start_whose_warm_up_predates_the_price_history_names_the_earliest() -> None:
+    history_start = date(2016, 1, 4)
+    spec = _range_spec(
+        date(2016, 3, 1),
+        date(2020, 12, 31),
+        template="momentum_top_k",
+        lookback=252,
+        k=2,
+    )
+    first = XNYS.sessions.searchsorted(history_start.isoformat())
+    earliest = XNYS.sessions[first + fetch_warmup(spec)].date()
+    with pytest.raises(PlanRangeError, match="price history starts on 2016-01-04"):
+        plan_experiment(spec, first_session=history_start)
+    with pytest.raises(PlanRangeError, match=earliest.isoformat()):
+        plan_experiment(spec, first_session=history_start)
+    plan = plan_experiment(
+        spec.model_copy(update={"start": earliest}), first_session=history_start
+    )
+    assert plan.fetch_start == history_start
+
+
+def test_without_a_known_history_start_only_the_calendar_bounds_the_plan() -> None:
+    spec = _range_spec(date(2010, 3, 1), date(2014, 12, 31))
+    assert plan_experiment(spec).sessions > 0

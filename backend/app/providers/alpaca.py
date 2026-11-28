@@ -53,6 +53,9 @@ ADJUSTMENT_STATE = "split_and_dividend_adjusted"
 _MAX_PAGES = 20
 _HISTORY_MAX_PAGES = 100  # 51 names x 10 years is about 15 pages of 10,000 bars
 HISTORY_BUDGET_SECONDS = 90.0
+# The first daily SIP bar Alpaca serves (Alpaca's SIP history begins in 2016;
+# confirmed by the live check on 2026-11-29).
+HISTORY_FIRST_SESSION = date(2016, 1, 4)
 _NY = ZoneInfo("America/New_York")
 
 _MESSAGES = {

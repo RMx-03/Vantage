@@ -18,19 +18,28 @@ def fetch_warmup(spec: ExperimentSpec) -> int:
 
 
 def plan_experiment(
-    spec: ExperimentSpec, default_end: date | None = None
+    spec: ExperimentSpec,
+    default_end: date | None = None,
+    first_session: date | None = None,
 ) -> ExperimentPlan:
+    """``first_session`` is the earliest day the history provider serves, if known."""
     end = spec.end or default_end
     if end is None:
         raise ValueError("an end session is required")
     warmup = fetch_warmup(spec)
-    # The XNYS calendar covers about the last 20 years; warm-up needs room inside it.
-    earliest = XNYS.sessions[warmup].date()
+    # Warm-up needs room inside both the XNYS calendar (about the last 20 years)
+    # and the provider's history.
+    first = 0
+    reason = "the trading calendar covers about the last 20 years"
+    if first_session is not None:
+        first = int(XNYS.sessions.searchsorted(first_session.isoformat()))
+        reason = f"price history starts on {XNYS.sessions[first].date().isoformat()}"
+    earliest = XNYS.sessions[first + warmup].date()
     if spec.start < earliest:
         raise PlanRangeError(
-            f"The start date must be on or after {earliest.isoformat()}: the trading "
-            f"calendar covers about the last 20 years, and this strategy needs "
-            f"{warmup} session{'' if warmup == 1 else 's'} of history before the start."
+            f"The start date must be on or after {earliest.isoformat()}: {reason}, "
+            f"and this strategy needs {warmup} session{'' if warmup == 1 else 's'} "
+            "of history before the start."
         )
     sessions = XNYS.sessions_in_range(spec.start, end)
     if len(sessions) == 0:

@@ -7,12 +7,17 @@ research path needs to know which implementation serves a role.
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date
 from functools import lru_cache
 from typing import Literal
 
 from app.core.config import Settings
 from app.domain.errors import VantageError
-from app.providers.alpaca import AlpacaMarketProvider, AlpacaNewsProvider
+from app.providers.alpaca import (
+    HISTORY_FIRST_SESSION,
+    AlpacaMarketProvider,
+    AlpacaNewsProvider,
+)
 from app.providers.contracts import (
     HistoryProvider,
     FilingsProvider,
@@ -175,6 +180,14 @@ def _tiingo(s: Settings) -> object | None:
 def history_provider(market: object | None) -> HistoryProvider | None:
     """The configured market provider, when it can serve simulation history."""
     return market if isinstance(market, HistoryProvider) else None
+
+
+def history_first_session(market: str) -> date | None:
+    """The earliest session a market provider's daily history covers, if bounded.
+
+    Read by name so a plan preview never builds a provider.
+    """
+    return HISTORY_FIRST_SESSION if market == "alpaca" else None
 
 
 @lru_cache(maxsize=1)
