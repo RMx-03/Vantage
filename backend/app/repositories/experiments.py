@@ -4,9 +4,9 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import case, delete, func, select, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import defer
+from sqlalchemy.orm import aliased, defer
 
 from app.db.models import ExperimentRow
 from app.db.session import SessionFactory
@@ -102,14 +102,25 @@ class ExperimentRepository:
     ) -> bool:
         """Store inputs and result, only while the experiment is still running.
 
-        A replay passes ``store_inputs=False``: its inputs stay in the row they
-        came from, found again by ``inputs_hash``.
+        A replay passes ``store_inputs=False``: it keeps no copy while another
+        of the owner's rows holds the same inputs, found again by ``inputs_hash``.
         """
+        other = aliased(ExperimentRow)
+        held = (
+            select(other.id)
+            .where(
+                other.user_id == ExperimentRow.user_id,
+                other.inputs_hash == inputs_hash,
+                other.inputs.is_not(None),
+            )
+            .exists()
+        )
         values: dict[str, Any] = {
             "status": WorkflowStatus.SUCCEEDED.value,
             "research_status": result.research_status.value,
             "completed_at": datetime.now(UTC),
-            "inputs": inputs if store_inputs else None,
+            # The original may have been deleted while this replay ran.
+            "inputs": inputs if store_inputs else case((held, None), else_=inputs),
             "inputs_hash": inputs_hash,
             "inputs_bytes": len(inputs),
             "result": result.model_dump(mode="json"),
