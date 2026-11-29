@@ -393,3 +393,29 @@ def test_a_replay_stays_replayable_after_its_original_is_deleted(make_user) -> N
     done = service.get(owner, again.id, executor)
     assert done.status == WorkflowStatus.SUCCEEDED, done.error_code
     assert "REPLAY_MISMATCH" not in _codes(done)
+
+
+def test_deleting_the_original_mid_replay_keeps_the_replay_replayable(
+    make_user, monkeypatch
+) -> None:
+    import app.services.experiments as module
+
+    owner, executor = make_user("svc-replay-race"), RunExecutor(1)
+    service = _service(FakeHistory())
+    original = service.start(owner, _spec(), executor)
+    _finish(executor)
+    gate, real = threading.Event(), module.run_experiment
+
+    def gated(spec: ExperimentSpec, inputs: HistoryInputs) -> Any:
+        assert gate.wait(WAIT)
+        return real(spec, inputs)
+
+    monkeypatch.setattr(module, "run_experiment", gated)
+    replay = service.replay(owner, original.id, executor)
+    service.delete(owner, original.id)  # while the replay is still running
+    gate.set()
+    _finish(executor)
+    monkeypatch.setattr(module, "run_experiment", real)
+    again = service.replay(owner, replay.id, executor)
+    _finish(executor)
+    assert service.get(owner, again.id, executor).status == WorkflowStatus.SUCCEEDED
