@@ -167,3 +167,99 @@ def test_reading_an_experiment_does_not_load_its_inputs(make_user) -> None:
     # The BYTEA column ("inputs"), not inputs_hash or inputs_bytes.
     assert not any(re.search(r"[.]inputs[, ]", s) for s in statements)
     assert repo.get_inputs_owned(owner, row.id) == b"frozen"
+
+
+# Interleavings from the independent review: a delete paused inside its
+# transaction, raced by a replay's save or by a second delete.
+H = "f" * 64
+
+
+def _done(repo, owner, blob=b"blob", store=True, replay_of=None):  # noqa: ANN001, ANN202
+    row = repo.create_running(owner, SPEC, VERSIONS, replay_of=replay_of)
+    assert repo.save_success(row.id, blob, H, _result(), VERSIONS, store_inputs=store)
+    return row.id
+
+
+def _paused_delete(monkeypatch, repo, owner, target):  # noqa: ANN001, ANN202
+    """Start delete_owned in a thread and hold it just before its DELETE."""
+    import threading
+
+    import app.repositories.experiments as module
+
+    reached, go, out, first = threading.Event(), threading.Event(), {}, {}
+    real = module.delete
+
+    def held(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+        if threading.get_ident() == first.get("id"):
+            reached.set()
+            assert go.wait(10)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(module, "delete", held)
+
+    def body() -> None:
+        first["id"] = threading.get_ident()
+        out["deleted"] = repo.delete_owned(owner, target)
+
+    thread = threading.Thread(target=body)
+    thread.start()
+    assert reached.wait(10)
+    return thread, go, out
+
+
+def _race(thread, go, other):  # noqa: ANN001, ANN202
+    import threading
+
+    racer = threading.Thread(target=other)
+    racer.start()
+    racer.join(0.5)  # it should now be waiting for the paused delete
+    go.set()
+    thread.join(10)
+    racer.join(10)
+    assert not thread.is_alive() and not racer.is_alive()
+
+
+def test_a_replay_saved_while_its_original_is_deleted_keeps_the_inputs(
+    make_user, monkeypatch
+) -> None:
+    repo, owner = ExperimentRepository(), make_user("exp-race-save")
+    original = _done(repo, owner)
+    replay = repo.create_running(owner, SPEC, VERSIONS, replay_of=original).id
+    thread, go, out = _paused_delete(monkeypatch, repo, owner, original)
+    _race(
+        thread,
+        go,
+        lambda: repo.save_success(
+            replay, b"blob", H, _result(), VERSIONS, store_inputs=False
+        ),
+    )
+    assert out["deleted"]
+    assert repo.get_inputs_owned(owner, replay) == b"blob"
+
+
+def test_deleting_an_heir_while_it_inherits_keeps_the_inputs(
+    make_user, monkeypatch
+) -> None:
+    repo, owner = ExperimentRepository(), make_user("exp-race-heir")
+    original = _done(repo, owner)
+    heir = _done(repo, owner, store=False, replay_of=original)
+    last = _done(repo, owner, store=False, replay_of=original)
+    thread, go, _ = _paused_delete(monkeypatch, repo, owner, original)
+    _race(thread, go, lambda: repo.delete_owned(owner, heir))
+    assert repo.get_inputs_owned(owner, last) == b"blob"
+
+
+def test_deleting_two_holders_at_once_keeps_the_inputs(make_user, monkeypatch) -> None:
+    repo, owner = ExperimentRepository(), make_user("exp-race-two")
+    first, second = _done(repo, owner), _done(repo, owner)
+    replay = _done(repo, owner, store=False, replay_of=first)
+    thread, go, _ = _paused_delete(monkeypatch, repo, owner, first)
+    _race(thread, go, lambda: repo.delete_owned(owner, second))
+    assert repo.get_inputs_owned(owner, replay) == b"blob"
+
+
+def test_an_experiment_reads_its_own_copy_of_shared_inputs(make_user) -> None:
+    repo, owner = ExperimentRepository(), make_user("exp-own-copy")
+    _done(repo, owner, blob=b"one")
+    second = _done(repo, owner, blob=b"two")  # same prices, fetched again
+    assert repo.get_inputs_owned(owner, second) == b"two"
