@@ -18,8 +18,8 @@ from app.domain.errors import RUN_CAPACITY_EXCEEDED, SERVICE_DRAINING, VantageEr
 from app.domain.experiments import (
     ExperimentPlan,
     ExperimentRecord,
-    ExperimentSpec,
     ExperimentSummary,
+    NewExperimentSpec,
 )
 from app.services.experiments import (
     ExperimentService,
@@ -64,7 +64,7 @@ def _accepted(start: Any) -> JSONResponse:
 
 @router.post("/plan", response_model=ExperimentPlan)
 def plan_experiment(
-    spec: ExperimentSpec, user: Reader, service: Service
+    spec: NewExperimentSpec, user: Reader, service: Service
 ) -> ExperimentPlan:
     """Size an experiment without fetching data or starting anything."""
     return service.plan(spec)
@@ -72,7 +72,7 @@ def plan_experiment(
 
 @router.post("", response_model=ExperimentRecord, status_code=status.HTTP_202_ACCEPTED)
 def create_experiment(
-    spec: ExperimentSpec, user: Writer, service: Service, executor: Executor
+    spec: NewExperimentSpec, user: Writer, service: Service, executor: Executor
 ) -> JSONResponse:
     """Start a simulation; poll the `Location` for the outcome."""
     return _accepted(lambda: service.start(user.id, spec, executor))

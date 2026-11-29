@@ -422,13 +422,11 @@
                 }
               ]
             },
-            "maxItems": 12,
             "title": "Candidates",
             "type": "array"
           },
           "cost_bps": {
             "default": 10,
-            "maximum": 100.0,
             "minimum": 0.0,
             "title": "Cost Bps",
             "type": "number"
@@ -447,18 +445,15 @@
           },
           "hypothesis": {
             "default": "",
-            "maxLength": 1000,
             "title": "Hypothesis",
             "type": "string"
           },
           "notes": {
             "default": "",
-            "maxLength": 4000,
             "title": "Notes",
             "type": "string"
           },
           "question": {
-            "maxLength": 500,
             "minLength": 1,
             "title": "Question",
             "type": "string"
@@ -495,7 +490,6 @@
               "pattern": "^[A-Z][A-Z0-9.]{0,9}$",
               "type": "string"
             },
-            "maxItems": 50,
             "minItems": 1,
             "title": "Symbols",
             "type": "array"
@@ -653,7 +647,6 @@
         "additionalProperties": false,
         "properties": {
           "k": {
-            "maximum": 10.0,
             "minimum": 1.0,
             "title": "K",
             "type": "integer"
@@ -684,6 +677,192 @@
           "k"
         ],
         "title": "MomentumTopKParams",
+        "type": "object"
+      },
+      "NewExperimentSpec": {
+        "additionalProperties": false,
+        "description": "A spec submitted today: the stored shape under the current limits.",
+        "properties": {
+          "benchmark": {
+            "default": "SPY",
+            "pattern": "^[A-Z][A-Z0-9.]{0,9}$",
+            "title": "Benchmark",
+            "type": "string"
+          },
+          "candidates": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "buy_and_hold": "#/components/schemas/BuyAndHoldParams",
+                  "momentum_top_k": "#/components/schemas/NewMomentumTopKParams",
+                  "sma_crossover": "#/components/schemas/NewSmaCrossoverParams"
+                },
+                "propertyName": "template"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/BuyAndHoldParams"
+                },
+                {
+                  "$ref": "#/components/schemas/NewSmaCrossoverParams"
+                },
+                {
+                  "$ref": "#/components/schemas/NewMomentumTopKParams"
+                }
+              ]
+            },
+            "maxItems": 12,
+            "title": "Candidates",
+            "type": "array"
+          },
+          "cost_bps": {
+            "default": 10,
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Cost Bps",
+            "type": "number"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "hypothesis": {
+            "default": "",
+            "maxLength": 1000,
+            "title": "Hypothesis",
+            "type": "string"
+          },
+          "notes": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Notes",
+            "type": "string"
+          },
+          "question": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Question",
+            "type": "string"
+          },
+          "start": {
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          },
+          "strategy": {
+            "discriminator": {
+              "mapping": {
+                "buy_and_hold": "#/components/schemas/BuyAndHoldParams",
+                "momentum_top_k": "#/components/schemas/NewMomentumTopKParams",
+                "sma_crossover": "#/components/schemas/NewSmaCrossoverParams"
+              },
+              "propertyName": "template"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BuyAndHoldParams"
+              },
+              {
+                "$ref": "#/components/schemas/NewSmaCrossoverParams"
+              },
+              {
+                "$ref": "#/components/schemas/NewMomentumTopKParams"
+              }
+            ],
+            "title": "Strategy"
+          },
+          "symbols": {
+            "items": {
+              "pattern": "^[A-Z][A-Z0-9.]{0,9}$",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Symbols",
+            "type": "array"
+          }
+        },
+        "required": [
+          "question",
+          "symbols",
+          "start",
+          "strategy"
+        ],
+        "title": "NewExperimentSpec",
+        "type": "object"
+      },
+      "NewMomentumTopKParams": {
+        "additionalProperties": false,
+        "properties": {
+          "k": {
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "K",
+            "type": "integer"
+          },
+          "lookback": {
+            "enum": [
+              126,
+              252
+            ],
+            "title": "Lookback",
+            "type": "integer"
+          },
+          "skip": {
+            "const": 21,
+            "default": 21,
+            "title": "Skip",
+            "type": "integer"
+          },
+          "template": {
+            "const": "momentum_top_k",
+            "default": "momentum_top_k",
+            "title": "Template",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lookback",
+          "k"
+        ],
+        "title": "NewMomentumTopKParams",
+        "type": "object"
+      },
+      "NewSmaCrossoverParams": {
+        "additionalProperties": false,
+        "properties": {
+          "fast": {
+            "maximum": 100.0,
+            "minimum": 5.0,
+            "title": "Fast",
+            "type": "integer"
+          },
+          "slow": {
+            "maximum": 250.0,
+            "minimum": 20.0,
+            "title": "Slow",
+            "type": "integer"
+          },
+          "template": {
+            "const": "sma_crossover",
+            "default": "sma_crossover",
+            "title": "Template",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fast",
+          "slow"
+        ],
+        "title": "NewSmaCrossoverParams",
         "type": "object"
       },
       "ResearchStatus": {
@@ -894,14 +1073,12 @@
         "additionalProperties": false,
         "properties": {
           "fast": {
-            "maximum": 100.0,
-            "minimum": 5.0,
+            "minimum": 1.0,
             "title": "Fast",
             "type": "integer"
           },
           "slow": {
-            "maximum": 250.0,
-            "minimum": 20.0,
+            "minimum": 2.0,
             "title": "Slow",
             "type": "integer"
           },
@@ -1153,7 +1330,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ExperimentSpec"
+                "$ref": "#/components/schemas/NewExperimentSpec"
               }
             }
           },
@@ -1200,7 +1377,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ExperimentSpec"
+                "$ref": "#/components/schemas/NewExperimentSpec"
               }
             }
           },

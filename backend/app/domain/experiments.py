@@ -26,10 +26,15 @@ class BuyAndHoldParams(StrictModel):
     template: Literal["buy_and_hold"] = "buy_and_hold"
 
 
+# The models below are the stored shape: only what the engine needs to run.
+# Today's limits live on the New* subclasses that request bodies use, so a saved
+# experiment still reads after a limit tightens.
+
+
 class SmaCrossoverParams(StrictModel):
     template: Literal["sma_crossover"] = "sma_crossover"
-    fast: int = Field(ge=5, le=100)
-    slow: int = Field(ge=20, le=250)
+    fast: int = Field(ge=1)
+    slow: int = Field(ge=2)
 
     @model_validator(mode="after")
     def fast_below_slow(self) -> Self:
@@ -42,7 +47,7 @@ class MomentumTopKParams(StrictModel):
     template: Literal["momentum_top_k"] = "momentum_top_k"
     lookback: Literal[126, 252]
     skip: Literal[21] = 21
-    k: int = Field(ge=1, le=MAX_TOP_K)
+    k: int = Field(ge=1)
 
 
 StrategyParams = Annotated[
@@ -56,18 +61,16 @@ def _upper(value: object) -> object:
 
 
 class ExperimentSpec(StrictModel):
-    question: str = Field(min_length=1, max_length=500)
-    hypothesis: str = Field(default="", max_length=1000)
-    notes: str = Field(default="", max_length=4000)
-    symbols: list[Symbol] = Field(min_length=1, max_length=MAX_SYMBOLS)
+    question: str = Field(min_length=1)
+    hypothesis: str = ""
+    notes: str = ""
+    symbols: list[Symbol] = Field(min_length=1)
     benchmark: Symbol = "SPY"
     start: date
     end: date | None = None
     strategy: StrategyParams
-    cost_bps: float = Field(default=10, ge=0, le=100)
-    candidates: list[StrategyParams] = Field(
-        default_factory=list, max_length=MAX_CANDIDATES
-    )
+    cost_bps: float = Field(default=10, ge=0)
+    candidates: list[StrategyParams] = Field(default_factory=list)
 
     @field_validator("symbols", mode="before")
     @classmethod
@@ -86,8 +89,6 @@ class ExperimentSpec(StrictModel):
         if self.end is not None:
             if self.start >= self.end:
                 raise ValueError("start must be before end")
-            if (self.end - self.start).days > MAX_RANGE_DAYS:
-                raise ValueError("the date range is limited to ten years")
         for params in (self.strategy, *self.candidates):
             if params.template != self.strategy.template:
                 raise ValueError("candidates must use the strategy's template")
@@ -100,6 +101,42 @@ class ExperimentSpec(StrictModel):
             self.model_dump(mode="json"), sort_keys=True, separators=(",", ":")
         )
         return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+class NewSmaCrossoverParams(SmaCrossoverParams):
+    fast: int = Field(ge=5, le=100)
+    slow: int = Field(ge=20, le=250)
+
+
+class NewMomentumTopKParams(MomentumTopKParams):
+    k: int = Field(ge=1, le=MAX_TOP_K)
+
+
+NewStrategyParams = Annotated[
+    BuyAndHoldParams | NewSmaCrossoverParams | NewMomentumTopKParams,
+    Field(discriminator="template"),
+]
+
+
+class NewExperimentSpec(ExperimentSpec):
+    """A spec submitted today: the stored shape under the current limits."""
+
+    question: str = Field(min_length=1, max_length=500)
+    hypothesis: str = Field(default="", max_length=1000)
+    notes: str = Field(default="", max_length=4000)
+    symbols: list[Symbol] = Field(min_length=1, max_length=MAX_SYMBOLS)
+    strategy: NewStrategyParams
+    cost_bps: float = Field(default=10, ge=0, le=100)
+    # list is invariant, but every New* params model is its stored model.
+    candidates: list[NewStrategyParams] = Field(  # type: ignore[assignment]
+        default_factory=list, max_length=MAX_CANDIDATES
+    )
+
+    @model_validator(mode="after")
+    def within_ten_years(self) -> Self:
+        if self.end is not None and (self.end - self.start).days > MAX_RANGE_DAYS:
+            raise ValueError("the date range is limited to ten years")
+        return self
 
 
 class Finding(StrictModel):

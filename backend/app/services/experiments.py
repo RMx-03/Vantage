@@ -32,6 +32,7 @@ from app.domain.experiments import (
     ExperimentSpec,
     ExperimentSummary,
     Finding,
+    NewExperimentSpec,
 )
 from app.domain.research import ResearchStatus, WorkflowStatus
 from app.providers.contracts import HistoryProvider
@@ -248,7 +249,7 @@ class ExperimentService:
                 "VALIDATION_ERROR", "The end date must be a completed trading session."
             )
         try:
-            resolved = ExperimentSpec.model_validate(
+            resolved = NewExperimentSpec.model_validate(
                 {**spec.model_dump(mode="json"), "end": end.isoformat()}
             )
         except ValidationError:

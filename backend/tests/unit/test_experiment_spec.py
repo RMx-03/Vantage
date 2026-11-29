@@ -3,7 +3,7 @@ from datetime import date
 import pytest
 from pydantic import ValidationError
 
-from app.domain.experiments import ExperimentSpec
+from app.domain.experiments import ExperimentSpec, NewExperimentSpec
 
 
 def _spec(**overrides: object) -> dict[str, object]:
@@ -63,7 +63,43 @@ def test_symbols_are_normalised_like_research_requests() -> None:
 )
 def test_invalid_specs_are_rejected(overrides: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
+        NewExperimentSpec.model_validate(_spec(**overrides))
+
+
+def test_a_saved_spec_reads_past_limits_that_tightened_since() -> None:
+    old = _spec(
+        question="x" * 501,
+        symbols=[f"S{i}" for i in range(60)],
+        cost_bps=150,
+        start="2010-01-04",
+        strategy={"template": "momentum_top_k", "lookback": 126, "k": 20},
+        candidates=[{"template": "momentum_top_k", "lookback": 252, "k": 1}] * 13,
+    )
+    assert len(ExperimentSpec.model_validate(old).symbols) == 60
+    with pytest.raises(ValidationError):
+        NewExperimentSpec.model_validate(old)
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"symbols": ["AAPL", "AAPL"]},
+        {"start": "2024-12-31", "end": "2024-12-31"},
+        {"strategy": {"template": "sma_crossover", "fast": 50, "slow": 50}},
+        {"strategy": {"template": "momentum_top_k", "lookback": 252, "k": 3}},
+    ],
+)
+def test_a_saved_spec_still_needs_what_the_engine_needs(
+    overrides: dict[str, object],
+) -> None:
+    with pytest.raises(ValidationError):
         ExperimentSpec.model_validate(_spec(**overrides))
+
+
+def test_both_shapes_hash_the_same() -> None:
+    raw = _spec(strategy={"template": "sma_crossover", "fast": 20, "slow": 100})
+    new = NewExperimentSpec.model_validate(raw)
+    assert new.spec_hash() == ExperimentSpec.model_validate(raw).spec_hash()
 
 
 def test_momentum_k_is_bounded_by_ten_and_symbol_count() -> None:
@@ -78,7 +114,7 @@ def test_momentum_k_is_bounded_by_ten_and_symbol_count() -> None:
         strategy={"template": "momentum_top_k", "lookback": 126, "k": 11},
     )
     with pytest.raises(ValidationError):
-        ExperimentSpec.model_validate(too_big)
+        NewExperimentSpec.model_validate(too_big)
 
 
 def test_candidates_share_the_strategy_template() -> None:
