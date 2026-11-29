@@ -13,6 +13,7 @@ import { EMPTY_FORM, buildSpec, type FormErrors, type FormField } from './specBu
 export default function WorkbenchPage() {
   const [form, setForm] = useState(EMPTY_FORM);
   const [errors, setErrors] = useState<FormErrors>({});
+  const [attempt, setAttempt] = useState(0);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const ownerId = useAuth().user?.id ?? null;
@@ -34,6 +35,7 @@ export default function WorkbenchPage() {
   const validSpec = (): ExperimentSpec | null => {
     const built = buildSpec(form);
     setErrors(built.ok ? {} : built.errors);
+    setAttempt((n) => n + 1);
     return built.ok ? built.spec : null;
   };
 
@@ -68,6 +70,7 @@ export default function WorkbenchPage() {
       <ExperimentForm
         value={form}
         errors={errors}
+        attempt={attempt}
         onChange={change}
         onPreview={onPreview}
         onSubmit={onSubmit}

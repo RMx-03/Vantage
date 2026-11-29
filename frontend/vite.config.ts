@@ -14,6 +14,8 @@ export default defineConfig({
     include: ['src/**/*.{test,spec}.{ts,tsx}'],
     exclude: ['e2e/**', 'node_modules/**'],
     pool: 'forks',
+    // Typing tests run ~1 s alone; a loaded CI runner stretches them past the 5 s default.
+    testTimeout: 20_000,
     coverage: {
       provider: 'v8',
       include: ['src/api/researchRuns.ts', 'src/features/research/**/*.{ts,tsx}'],

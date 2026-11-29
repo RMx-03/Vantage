@@ -24,13 +24,15 @@ from app.backtest.inputs import inputs_hash, pack_inputs, unpack_inputs
 from app.backtest.metrics import METRICS_VERSION
 from app.backtest.plan import PlanRangeError, plan_experiment
 from app.core.config import settings
-from app.domain.errors import VantageError
+from app.domain.errors import RUN_CAPACITY_EXCEEDED, VantageError
 from app.domain.experiments import (
     ExperimentPlan,
     ExperimentRecord,
+    ExperimentResult,
     ExperimentSpec,
     ExperimentSummary,
     Finding,
+    NewExperimentSpec,
 )
 from app.domain.research import ResearchStatus, WorkflowStatus
 from app.providers.contracts import HistoryProvider
@@ -39,7 +41,7 @@ from app.providers.registry import (
     history_first_session,
     history_provider,
 )
-from app.repositories.experiments import ExperimentRepository
+from app.repositories.experiments import ExperimentInFlight, ExperimentRepository
 from app.services.run_executor import RunExecutor
 from app.services.sessions import latest_completed_xnys_session
 from app.telemetry.tracing import get_tracer
@@ -47,6 +49,10 @@ from app.telemetry.tracing import get_tracer
 logger = logging.getLogger(__name__)
 
 TEMPLATES_VERSION = "backtest-templates-v1"
+# A run can hold the slot for EXPERIMENT_DEADLINE_SECONDS, so "a few seconds" misleads.
+BUSY_MESSAGE = (
+    "Another experiment is using the simulation slot. Try again in a few minutes."
+)
 _UNSET: Any = object()
 
 
@@ -56,6 +62,36 @@ def _error(code: str, message: str) -> VantageError:
 
 def _not_found() -> VantageError:
     return _error("NOT_FOUND", "Experiment not found.")
+
+
+def _in_flight() -> VantageError:
+    return _error(
+        "EXPERIMENT_IN_FLIGHT",
+        "An experiment is already running. Wait for it to finish.",
+    )
+
+
+def _mark_mismatch(result: ExperimentResult) -> ExperimentResult:
+    return with_hash(
+        result.model_copy(
+            update={
+                "research_status": ResearchStatus.REVIEW,
+                "findings": [
+                    *result.findings,
+                    Finding(
+                        code="REPLAY_MISMATCH",
+                        message="Replaying the frozen inputs gave a different "
+                        "result, most likely because the engine version changed.",
+                    ),
+                ],
+            }
+        )
+    )
+
+
+def _reproduces(result: ExperimentResult, expected_hash: str) -> bool:
+    # A replay that already carries the mismatch finding is matched as marked.
+    return expected_hash in (result.result_hash, _mark_mismatch(result).result_hash)
 
 
 @lru_cache(maxsize=1)
@@ -139,6 +175,7 @@ class ExperimentService:
                 "Daily history is not configured for the market data provider.",
             )
         resolved = self._resolve_end(spec)
+        self.expire_stale(executor)
         self._check_limits(user_id)
         history = self.history
         return self._launch(
@@ -161,6 +198,7 @@ class ExperimentService:
                 "EXPERIMENT_NOT_REPLAYABLE",
                 "Only a finished experiment with saved inputs can be replayed.",
             )
+        self.expire_stale(executor)
         self._check_limits(user_id)
         expected = original.result.result_hash if original.result else None
         return self._launch(
@@ -182,11 +220,21 @@ class ExperimentService:
         replay_of: UUID | None,
         work: Callable[[ExperimentRecord], None],
     ) -> ExperimentRecord:
-        slot = executor.reserve()
+        try:
+            slot = executor.reserve()
+        except VantageError as exc:
+            if exc.code != RUN_CAPACITY_EXCEEDED:
+                raise
+            raise VantageError(
+                code=exc.code, safe_message=BUSY_MESSAGE, retryable=True
+            ) from None
         try:
             record = self.repo.create_running(
                 user_id, spec, self._base_versions(), replay_of=replay_of
             )
+        except ExperimentInFlight:
+            slot.release()
+            raise _in_flight() from None
         except BaseException:
             slot.release()
             raise
@@ -201,7 +249,7 @@ class ExperimentService:
                 "VALIDATION_ERROR", "The end date must be a completed trading session."
             )
         try:
-            resolved = ExperimentSpec.model_validate(
+            resolved = NewExperimentSpec.model_validate(
                 {**spec.model_dump(mode="json"), "end": end.isoformat()}
             )
         except ValidationError:
@@ -220,10 +268,7 @@ class ExperimentService:
 
     def _check_limits(self, user_id: UUID) -> None:
         if self.repo.running_count_owned(user_id):
-            raise _error(
-                "EXPERIMENT_IN_FLIGHT",
-                "An experiment is already running. Wait for it to finish.",
-            )
+            raise _in_flight()
         if self.repo.count_owned(user_id) >= settings.EXPERIMENT_MAX_PER_OWNER:
             raise _error(
                 "EXPERIMENT_QUOTA_REACHED",
@@ -286,23 +331,8 @@ class ExperimentService:
         def work() -> None:
             inputs = unpack_inputs(blob)
             result = run_experiment(spec, inputs)
-            if expected_hash is not None and result.result_hash != expected_hash:
-                result = with_hash(
-                    result.model_copy(
-                        update={
-                            "research_status": ResearchStatus.REVIEW,
-                            "findings": [
-                                *result.findings,
-                                Finding(
-                                    code="REPLAY_MISMATCH",
-                                    message="Replaying the frozen inputs gave a "
-                                    "different result, most likely because the "
-                                    "engine version changed.",
-                                ),
-                            ],
-                        }
-                    )
-                )
+            if expected_hash is not None and not _reproduces(result, expected_hash):
+                result = _mark_mismatch(result)
             digest = inputs_hash(inputs)
             versions = {
                 **self._base_versions(),
@@ -312,7 +342,9 @@ class ExperimentService:
                 "inputs_hash": digest,
                 "spec_hash": spec.spec_hash(),
             }
-            self.repo.save_success(experiment_id, blob, digest, result, versions)
+            self.repo.save_success(
+                experiment_id, blob, digest, result, versions, store_inputs=False
+            )
 
         self._guard(experiment_id, work)
 

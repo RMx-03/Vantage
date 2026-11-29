@@ -271,7 +271,8 @@ def test_capacity_and_draining_send_retry_after(client, make_user) -> None:
     finally:
         full.shutdown()
     assert (busy.status_code, draining.status_code) == (429, 503)
-    assert busy.headers["Retry-After"] == draining.headers["Retry-After"] == "5"
+    # A run can hold the slot for minutes; a restart is over in seconds.
+    assert (busy.headers["Retry-After"], draining.headers["Retry-After"]) == ("60", "5")
 
 
 @pytest.mark.parametrize(
@@ -311,3 +312,45 @@ def test_a_range_before_alpaca_history_names_the_earliest_start(
     assert (
         client.post(f"{BASE}/plan", json=ok, headers=_headers(user)).status_code == 200
     )
+
+
+def test_saved_rows_read_under_rules_tightened_since(
+    client, executor, make_user
+) -> None:
+    from itertools import product
+
+    from sqlalchemy import update
+
+    from app.db.models import ExperimentRow
+    from app.db.session import SessionFactory
+
+    user = make_user("api-old-rules")
+    exp = _finished(client, executor, user)
+    # A spec saved under looser limits than today's.
+    symbols = ["".join(p) for p in product("ABCDEFGH", repeat=2)][:60]
+    old = {**SPEC, "question": "q" * 700, "symbols": symbols, "cost_bps": 150}
+    with SessionFactory() as session, session.begin():
+        session.execute(
+            update(ExperimentRow)
+            .where(ExperimentRow.public_id == UUID(exp))
+            .values(spec=old)
+        )
+    headers = _headers(user)
+    assert client.get(f"{BASE}/{exp}", headers=headers).status_code == 200
+    assert client.get(BASE, headers=headers).status_code == 200
+    export = client.get(f"{BASE}/{exp}/export?format=csv", headers=headers)
+    assert export.status_code == 200
+    too_many = client.post(BASE, json={**SPEC, "symbols": symbols}, headers=headers)
+    assert too_many.status_code == 422
+
+
+def test_the_schema_hides_the_workbench_while_the_flag_is_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "RESEARCH_WORKBENCH_ENABLED", False)
+    hidden = app.openapi()
+    assert not [p for p in hidden["paths"] if p.startswith(BASE)]
+    assert not [s for s in hidden["components"]["schemas"] if "Experiment" in s]
+    assert "/api/v1/research-runs" in hidden["paths"]
+    monkeypatch.setattr(settings, "RESEARCH_WORKBENCH_ENABLED", True)
+    assert BASE in app.openapi()["paths"]

@@ -151,6 +151,8 @@ def test_capacity_and_draining_reuse_the_executor_errors(make_user) -> None:
         with pytest.raises(VantageError) as err:
             service.start(make_user("svc-cap-b"), _spec(), executor)
         assert err.value.code == RUN_CAPACITY_EXCEEDED
+        assert "experiment" in err.value.safe_message.lower()
+        assert "research run" not in err.value.safe_message.lower()
     finally:
         gate.set()
         _finish(executor)
@@ -294,3 +296,126 @@ def test_building_the_service_resolves_no_provider(
 
     monkeypatch.setattr(module, "_configured_history", explode)
     module.ExperimentService()  # GET, list and plan build one per request
+
+
+def _codes(record: Any) -> set[str]:
+    return {f.code for f in record.result.findings}
+
+
+def test_an_overdue_row_does_not_block_the_next_start_or_replay(make_user) -> None:
+    owner, executor = make_user("svc-stale-start"), RunExecutor(1)
+    repo = ExperimentRepository()
+    later = datetime.now(UTC) + timedelta(
+        seconds=settings.EXPERIMENT_DEADLINE_SECONDS + 5
+    )
+    service = _service(FakeHistory(), now=later)
+    repo.create_running(owner, _spec(), {"engine": "x"})  # lost in a restart
+    started = service.start(owner, _spec(), executor)
+    _finish(executor)
+    repo.create_running(owner, _spec(), {"engine": "x"})
+    replay = service.replay(owner, started.id, executor)
+    _finish(executor)
+    assert service.get(owner, replay.id, executor).status == WorkflowStatus.SUCCEEDED
+
+
+def test_racing_starts_for_one_owner_leave_one_running(make_user, monkeypatch) -> None:
+    owner, executor = make_user("svc-race"), RunExecutor(2)
+    gate = threading.Event()
+    service = _service(FakeHistory(gate))
+    # Both requests pass the in-flight check before either row exists.
+    monkeypatch.setattr(service.repo, "running_count_owned", lambda user_id: 0)
+    service.start(owner, _spec(), executor)
+    try:
+        with pytest.raises(VantageError) as err:
+            service.start(owner, _spec(), executor)
+        assert err.value.code == "EXPERIMENT_IN_FLIGHT"
+        assert executor.in_flight_count == 1
+    finally:
+        gate.set()
+        _finish(executor)
+    assert ExperimentRepository().count_owned(owner) == 1
+
+
+def test_replaying_a_mismatched_replay_reproduces_it(make_user, monkeypatch) -> None:
+    import app.services.experiments as module
+    from app.backtest import with_hash
+
+    owner, executor = make_user("svc-replay-twice"), RunExecutor(1)
+    original = _service(FakeHistory()).start(owner, _spec(), executor)
+    _finish(executor)
+    real = module.run_experiment
+
+    def changed_engine(spec: ExperimentSpec, inputs: HistoryInputs) -> Any:
+        result = real(spec, inputs)
+        return with_hash(
+            result.model_copy(update={"trade_count": (result.trade_count or 0) + 1})
+        )
+
+    monkeypatch.setattr(module, "run_experiment", changed_engine)
+    service = _service(NoHistory())
+    first = service.replay(owner, original.id, executor)
+    _finish(executor)
+    assert "REPLAY_MISMATCH" in _codes(service.get(owner, first.id, executor))
+    second = service.replay(owner, first.id, executor)
+    _finish(executor)
+    again = service.get(owner, second.id, executor)
+    assert again.status == WorkflowStatus.SUCCEEDED, again.error_code
+    assert "REPLAY_MISMATCH" not in _codes(again)
+
+
+def test_a_replay_stores_no_second_copy_of_the_inputs(make_user) -> None:
+    repo = ExperimentRepository()
+    owner, executor = make_user("svc-replay-share"), RunExecutor(1)
+    service = _service(FakeHistory())
+    before = repo.total_stored_bytes()
+    original = service.start(owner, _spec(), executor)
+    _finish(executor)
+    after_original = repo.total_stored_bytes()
+    replay = service.replay(owner, original.id, executor)
+    _finish(executor)
+    inputs_bytes = service.get(owner, original.id, executor).inputs_bytes
+    # The replay's result is identical, so it adds the result's size and no more.
+    added = repo.total_stored_bytes() - after_original
+    assert added == after_original - before - inputs_bytes
+    assert service.get(owner, replay.id, executor).inputs_bytes == inputs_bytes
+
+
+def test_a_replay_stays_replayable_after_its_original_is_deleted(make_user) -> None:
+    owner, executor = make_user("svc-replay-heir"), RunExecutor(1)
+    service = _service(FakeHistory())
+    original = service.start(owner, _spec(), executor)
+    _finish(executor)
+    replay = service.replay(owner, original.id, executor)
+    _finish(executor)
+    service.delete(owner, original.id)
+    again = service.replay(owner, replay.id, executor)
+    _finish(executor)
+    done = service.get(owner, again.id, executor)
+    assert done.status == WorkflowStatus.SUCCEEDED, done.error_code
+    assert "REPLAY_MISMATCH" not in _codes(done)
+
+
+def test_deleting_the_original_mid_replay_keeps_the_replay_replayable(
+    make_user, monkeypatch
+) -> None:
+    import app.services.experiments as module
+
+    owner, executor = make_user("svc-replay-race"), RunExecutor(1)
+    service = _service(FakeHistory())
+    original = service.start(owner, _spec(), executor)
+    _finish(executor)
+    gate, real = threading.Event(), module.run_experiment
+
+    def gated(spec: ExperimentSpec, inputs: HistoryInputs) -> Any:
+        assert gate.wait(WAIT)
+        return real(spec, inputs)
+
+    monkeypatch.setattr(module, "run_experiment", gated)
+    replay = service.replay(owner, original.id, executor)
+    service.delete(owner, original.id)  # while the replay is still running
+    gate.set()
+    _finish(executor)
+    monkeypatch.setattr(module, "run_experiment", real)
+    again = service.replay(owner, replay.id, executor)
+    _finish(executor)
+    assert service.get(owner, again.id, executor).status == WorkflowStatus.SUCCEEDED

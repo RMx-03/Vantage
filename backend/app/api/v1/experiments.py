@@ -18,8 +18,8 @@ from app.domain.errors import RUN_CAPACITY_EXCEEDED, SERVICE_DRAINING, VantageEr
 from app.domain.experiments import (
     ExperimentPlan,
     ExperimentRecord,
-    ExperimentSpec,
     ExperimentSummary,
+    NewExperimentSpec,
 )
 from app.services.experiments import (
     ExperimentService,
@@ -28,7 +28,8 @@ from app.services.experiments import (
 )
 from app.services.run_executor import RunExecutor
 
-_RETRY_AFTER_SECONDS = "5"
+# A run can hold the experiment slot for minutes; a restart is over in seconds.
+_RETRY_AFTER_SECONDS = {RUN_CAPACITY_EXCEEDED: "60", SERVICE_DRAINING: "5"}
 _FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 _CSV_COLUMNS = ["section", "date", "symbol", "field", "value"]
 
@@ -50,9 +51,9 @@ def _accepted(start: Any) -> JSONResponse:
     try:
         record: ExperimentRecord = start()
     except VantageError as exc:
-        if exc.code in {RUN_CAPACITY_EXCEEDED, SERVICE_DRAINING}:
+        if exc.code in _RETRY_AFTER_SECONDS:
             return vantage_error_response(
-                exc, headers={"Retry-After": _RETRY_AFTER_SECONDS}
+                exc, headers={"Retry-After": _RETRY_AFTER_SECONDS[exc.code]}
             )
         raise
     return JSONResponse(
@@ -64,7 +65,7 @@ def _accepted(start: Any) -> JSONResponse:
 
 @router.post("/plan", response_model=ExperimentPlan)
 def plan_experiment(
-    spec: ExperimentSpec, user: Reader, service: Service
+    spec: NewExperimentSpec, user: Reader, service: Service
 ) -> ExperimentPlan:
     """Size an experiment without fetching data or starting anything."""
     return service.plan(spec)
@@ -72,7 +73,7 @@ def plan_experiment(
 
 @router.post("", response_model=ExperimentRecord, status_code=status.HTTP_202_ACCEPTED)
 def create_experiment(
-    spec: ExperimentSpec, user: Writer, service: Service, executor: Executor
+    spec: NewExperimentSpec, user: Writer, service: Service, executor: Executor
 ) -> JSONResponse:
     """Start a simulation; poll the `Location` for the outcome."""
     return _accepted(lambda: service.start(user.id, spec, executor))

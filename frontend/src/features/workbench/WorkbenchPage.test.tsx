@@ -90,6 +90,23 @@ describe('WorkbenchPage', () => {
     expect(planSpy).not.toHaveBeenCalled();
   });
 
+  it('announces field errors and moves focus to the first invalid field', async () => {
+    renderPage();
+    await userEvent.setup().click(screen.getByRole('button', { name: /Run simulation/ }));
+    expect(screen.getByRole('alert')).toHaveTextContent(/fix \d+ fields?/i);
+    expect(screen.getByLabelText(/^Question/)).toHaveFocus();
+  });
+
+  it('announces a repeated failure again with a fresh alert', async () => {
+    renderPage();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: /Run simulation/ }));
+    const first = screen.getByRole('alert');
+    await user.click(screen.getByRole('button', { name: /Run simulation/ }));
+    expect(screen.getByRole('alert')).toHaveTextContent(first.textContent ?? '');
+    expect(screen.getByRole('alert')).not.toBe(first);
+  });
+
   it('previews sessions, windows and candidates without submitting', async () => {
     const planSpy = vi.spyOn(api, 'planExperiment').mockResolvedValue(plan);
     const createSpy = vi.spyOn(api, 'createExperiment');

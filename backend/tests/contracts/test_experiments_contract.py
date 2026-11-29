@@ -3,6 +3,9 @@
 import json
 from pathlib import Path
 
+import pytest
+
+from app.core.config import settings
 from app.main import app
 from tests.contracts.test_openapi_contract import canonicalize
 
@@ -13,6 +16,12 @@ PATHS = [
     "/api/v1/experiments/{experiment_id}/replay",
     "/api/v1/experiments/{experiment_id}/export",
 ]
+
+
+@pytest.fixture(autouse=True)
+def workbench_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The schema publishes the workbench only while its flag is on.
+    monkeypatch.setattr(settings, "RESEARCH_WORKBENCH_ENABLED", True)
 
 
 def test_experiments_contract_matches_snapshot() -> None:

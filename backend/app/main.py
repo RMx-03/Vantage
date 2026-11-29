@@ -1,10 +1,12 @@
 import asyncio
 from contextlib import asynccontextmanager
 import logging
+from typing import Any
 
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
 
 from app.api.errors import vantage_error_response
@@ -153,6 +155,31 @@ async def research_run_trace(request: Request, call_next):
 # ---------------------------------------------------------------------------
 
 app.include_router(v1_router, prefix=settings.API_V1_PREFIX)
+
+_schemas: dict[bool, dict[str, Any]] = {}
+
+
+def _openapi() -> dict[str, Any]:
+    """The schema, without the workbench while its flag is off (its routes 404)."""
+    enabled = settings.RESEARCH_WORKBENCH_ENABLED
+    if enabled not in _schemas:
+        hidden = f"{settings.API_V1_PREFIX}/experiments"
+        _schemas[enabled] = get_openapi(
+            title=app.title,
+            version=app.version,
+            openapi_version=app.openapi_version,
+            description=app.description,
+            routes=[
+                r
+                for r in app.routes
+                if enabled or not getattr(r, "path", "").startswith(hidden)
+            ],
+            separate_input_output_schemas=app.separate_input_output_schemas,
+        )
+    return _schemas[enabled]
+
+
+app.openapi = _openapi  # type: ignore[method-assign]
 
 # ---------------------------------------------------------------------------
 # Health check

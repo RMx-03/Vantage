@@ -104,6 +104,47 @@ describe('ExperimentResult', () => {
     expect(screen.getByText(/4 candidate trials/)).toBeVisible();
   });
 
+  it('names the settings each window chose and lists every candidate trial', async () => {
+    const sma = (fast: number, slow: number) =>
+      ({ template: 'sma_crossover', fast, slow }) as const;
+    renderResult({
+      ...succeeded,
+      result: {
+        ...succeeded.result!,
+        walk_forward: {
+          status: 'complete',
+          trial_count: 3,
+          trials: [
+            { index: 0, params: sma(10, 50), status: 'succeeded' },
+            { index: 1, params: sma(20, 100), status: 'succeeded' },
+            { index: 2, params: sma(50, 200), status: 'failed', error: 'Too little history.' },
+          ],
+          windows: [
+            {
+              train_start: '2019-01-02',
+              train_end: '2021-12-31',
+              test_start: '2022-01-03',
+              test_end: '2022-06-30',
+              selected: 1,
+              train_sharpe: 0.8,
+            },
+          ],
+          oos_metrics: succeeded.result!.metrics,
+          oos_series: succeeded.result!.series,
+        },
+      },
+    });
+    const windows = await screen.findByRole('table', { name: /Walk-forward windows/ });
+    expect(within(windows).getByRole('row', { name: /2022-01-03/ })).toHaveTextContent(
+      'MA crossover 20/100'
+    );
+    const trials = screen.getByRole('table', { name: /Candidate trials/ });
+    expect(within(trials).getAllByRole('row')).toHaveLength(4);
+    expect(within(trials).getByRole('row', { name: /50\/200/ })).toHaveTextContent(
+      /failed.*Too little history\./i
+    );
+  });
+
   it('polls while running and offers a manual check', async () => {
     renderResult({ ...succeeded, status: 'running', research_status: null, result: null });
     expect(await screen.findByText(/Simulation running/)).toBeVisible();
