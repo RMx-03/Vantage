@@ -17,6 +17,8 @@ const TEMPLATES: { value: Template; label: string }[] = [
 interface Props {
   value: Form;
   errors: FormErrors;
+  /** Counts checks, so a repeated failure inserts a fresh alert that is announced. */
+  attempt: number;
   onChange: (field: FormField, value: string) => void;
   onPreview: () => void;
   onSubmit: () => void;
@@ -27,6 +29,7 @@ interface Props {
 export default function ExperimentForm({
   value,
   errors,
+  attempt,
   onChange,
   onPreview,
   onSubmit,
@@ -58,7 +61,7 @@ export default function ExperimentForm({
     <Panel className="flex flex-col gap-6">
       <form ref={formRef} onSubmit={submit} noValidate className="flex flex-col gap-6">
         {invalid > 0 && (
-          <p role="alert" className="text-sm text-error font-body">
+          <p key={attempt} role="alert" className="text-sm text-error font-body">
             Fix {invalid} {invalid === 1 ? 'field' : 'fields'} before continuing.
           </p>
         )}
