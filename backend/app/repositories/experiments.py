@@ -33,10 +33,11 @@ _INPUTS_LOCK = 0x56_45_58_50
 def _lock_owner_inputs(session: Session, owner: Any) -> None:
     """Serialize everything that drops or hands on an owner's shared inputs.
 
-    Taken as the transaction's first statement, so each later statement reads
-    a snapshot that includes whatever the previous holder of the lock committed.
-    Row locks alone cannot do this: a plain read neither waits for them nor
-    sees uncommitted hand-offs.
+    Taken as the transaction's first statement. Under READ COMMITTED (the
+    session default) each later statement takes a fresh snapshot, so it sees
+    whatever the previous holder of the lock committed; under REPEATABLE READ
+    this would silently stop working. Row locks alone cannot do this: a plain
+    read neither waits for them nor sees uncommitted hand-offs.
     """
     session.execute(
         select(

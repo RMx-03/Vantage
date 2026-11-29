@@ -212,11 +212,13 @@ def _race(thread, go, other):  # noqa: ANN001, ANN202
 
     racer = threading.Thread(target=other)
     racer.start()
-    racer.join(0.5)  # it should now be waiting for the paused delete
+    racer.join(0.5)
+    blocked = racer.is_alive()  # waiting on the paused delete's lock
     go.set()
     thread.join(10)
     racer.join(10)
     assert not thread.is_alive() and not racer.is_alive()
+    assert blocked, "the racer ran while the delete held the owner's inputs"
 
 
 def test_a_replay_saved_while_its_original_is_deleted_keeps_the_inputs(
