@@ -4,9 +4,9 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import case, delete, func, select, update
+from sqlalchemy import Text, case, cast, delete, func, select, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import aliased, defer
+from sqlalchemy.orm import Session, aliased, defer
 
 from app.db.models import ExperimentRow
 from app.db.session import SessionFactory
@@ -24,6 +24,25 @@ _ONE_RUNNING = "ux_experiments_one_running_per_owner"
 
 class ExperimentInFlight(Exception):
     """The owner already has a running experiment (enforced by a unique index)."""
+
+
+# Advisory-lock namespace for one owner's shared frozen inputs.
+_INPUTS_LOCK = 0x56_45_58_50
+
+
+def _lock_owner_inputs(session: Session, owner: Any) -> None:
+    """Serialize everything that drops or hands on an owner's shared inputs.
+
+    Taken as the transaction's first statement, so each later statement reads
+    a snapshot that includes whatever the previous holder of the lock committed.
+    Row locks alone cannot do this: a plain read neither waits for them nor
+    sees uncommitted hand-offs.
+    """
+    session.execute(
+        select(
+            func.pg_advisory_xact_lock(_INPUTS_LOCK, func.hashtext(cast(owner, Text)))
+        )
+    )
 
 
 def _record(row: ExperimentRow) -> ExperimentRecord:
@@ -126,7 +145,7 @@ class ExperimentRepository:
             "result": result.model_dump(mode="json"),
             "versions": versions,
         }
-        return self._finish(public_id, values)
+        return self._finish(public_id, values, lock_inputs=not store_inputs)
 
     def fail_if_running(
         self, public_id: UUID, error_code: str, error_message: str, now: datetime
@@ -140,8 +159,15 @@ class ExperimentRepository:
         }
         return self._finish(public_id, values)
 
-    def _finish(self, public_id: UUID, values: dict[str, Any]) -> bool:
+    def _finish(
+        self, public_id: UUID, values: dict[str, Any], *, lock_inputs: bool = False
+    ) -> bool:
         with SessionFactory() as session, session.begin():
+            if lock_inputs:
+                owner = select(ExperimentRow.user_id).where(
+                    ExperimentRow.public_id == public_id
+                )
+                _lock_owner_inputs(session, owner.scalar_subquery())
             result = session.execute(
                 update(ExperimentRow)
                 .where(
@@ -182,6 +208,8 @@ class ExperimentRepository:
                     ExperimentRow.inputs_hash == digest,
                     ExperimentRow.inputs.is_not(None),
                 )
+                # Same prices either way; the row's own copy keeps its provenance.
+                .order_by((ExperimentRow.public_id == public_id).desc())
                 .limit(1)
             )
 
@@ -225,6 +253,7 @@ class ExperimentRepository:
     def delete_owned(self, user_id: UUID, public_id: UUID) -> bool:
         """Delete one experiment; a replay sharing its inputs inherits them."""
         with SessionFactory() as session, session.begin():
+            _lock_owner_inputs(session, user_id)
             owned = (
                 ExperimentRow.public_id == public_id,
                 ExperimentRow.user_id == user_id,
