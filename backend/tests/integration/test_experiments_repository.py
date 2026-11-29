@@ -8,7 +8,7 @@ import pytest
 
 from app.domain.experiments import ExperimentResult, ExperimentSpec
 from app.domain.research import ResearchStatus, WorkflowStatus
-from app.repositories.experiments import ExperimentRepository
+from app.repositories.experiments import ExperimentInFlight, ExperimentRepository
 from tests.integration.test_migration_0005 import _alembic
 
 pytestmark = pytest.mark.integration
@@ -62,12 +62,14 @@ def test_failure_counts_list_and_delete(make_user) -> None:
     repo = ExperimentRepository()
     owner, other = make_user("exp-list"), make_user("exp-list-other")
     first = repo.create_running(owner, SPEC, VERSIONS)
-    second = repo.create_running(owner, SPEC, VERSIONS, replay_of=first.id)
     repo.create_running(other, SPEC, VERSIONS)
-    assert repo.running_count_owned(owner) == 2
+    assert repo.running_count_owned(owner) == 1
+    with pytest.raises(ExperimentInFlight):
+        repo.create_running(owner, SPEC, VERSIONS)
     assert repo.fail_if_running(
         first.id, "PROVIDER_FAILED", "Safe message.", datetime.now(UTC)
     )
+    second = repo.create_running(owner, SPEC, VERSIONS, replay_of=first.id)
     failed = repo.get_owned(owner, first.id)
     assert failed is not None and failed.status == WorkflowStatus.FAILED
     assert failed.research_status == ResearchStatus.FAILED
@@ -119,6 +121,26 @@ def test_0007_downgrade_and_upgrade_round_trip() -> None:
         assert not inspect(engine).has_table("experiments", schema="vantage_app")
         _alembic("upgrade", "head")
         assert inspect(engine).has_table("experiments", schema="vantage_app")
+    finally:
+        _alembic("upgrade", "head")
+
+
+def test_0008_keeps_the_newest_running_row_and_round_trips(make_user) -> None:
+    from sqlalchemy import inspect
+
+    from app.db.session import engine
+
+    repo, owner = ExperimentRepository(), make_user("exp-0008")
+    try:
+        _alembic("downgrade", "20261122_0007")
+        older = repo.create_running(owner, SPEC, VERSIONS)
+        newer = repo.create_running(owner, SPEC, VERSIONS)  # what a race left
+        _alembic("upgrade", "head")
+        indexes = inspect(engine).get_indexes("experiments", schema="vantage_app")
+        assert "ux_experiments_one_running_per_owner" in {i["name"] for i in indexes}
+        kept, failed = repo.get_owned(owner, newer.id), repo.get_owned(owner, older.id)
+        assert kept is not None and kept.status == WorkflowStatus.RUNNING
+        assert failed is not None and failed.error_code == "EXPERIMENT_INTERRUPTED"
     finally:
         _alembic("upgrade", "head")
 

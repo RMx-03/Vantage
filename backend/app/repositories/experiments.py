@@ -5,6 +5,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import delete, func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import defer
 
 from app.db.models import ExperimentRow
@@ -18,6 +19,11 @@ from app.domain.experiments import (
 from app.domain.research import ResearchStatus, WorkflowStatus
 
 _RUNNING = WorkflowStatus.RUNNING.value
+_ONE_RUNNING = "ux_experiments_one_running_per_owner"
+
+
+class ExperimentInFlight(Exception):
+    """The owner already has a running experiment (enforced by a unique index)."""
 
 
 def _record(row: ExperimentRow) -> ExperimentRecord:
@@ -51,6 +57,22 @@ class ExperimentRepository:
         replay_of: UUID | None = None,
     ) -> ExperimentRecord:
         now = datetime.now(UTC)
+        try:
+            return self._insert_running(user_id, spec, versions, replay_of, now)
+        except IntegrityError as exc:
+            constraint = getattr(getattr(exc.orig, "diag", None), "constraint_name", "")
+            if constraint == _ONE_RUNNING:
+                raise ExperimentInFlight from None
+            raise
+
+    def _insert_running(
+        self,
+        user_id: UUID,
+        spec: ExperimentSpec,
+        versions: dict[str, str],
+        replay_of: UUID | None,
+        now: datetime,
+    ) -> ExperimentRecord:
         with SessionFactory() as session, session.begin():
             row = ExperimentRow(
                 public_id=uuid4(),
@@ -75,13 +97,19 @@ class ExperimentRepository:
         inputs_hash: str,
         result: ExperimentResult,
         versions: dict[str, str],
+        *,
+        store_inputs: bool = True,
     ) -> bool:
-        """Store inputs and result, only while the experiment is still running."""
+        """Store inputs and result, only while the experiment is still running.
+
+        A replay passes ``store_inputs=False``: its inputs stay in the row they
+        came from, found again by ``inputs_hash``.
+        """
         values: dict[str, Any] = {
             "status": WorkflowStatus.SUCCEEDED.value,
             "research_status": result.research_status.value,
             "completed_at": datetime.now(UTC),
-            "inputs": inputs,
+            "inputs": inputs if store_inputs else None,
             "inputs_hash": inputs_hash,
             "inputs_bytes": len(inputs),
             "result": result.model_dump(mode="json"),
@@ -126,12 +154,24 @@ class ExperimentRepository:
             return _record(row) if row else None
 
     def get_inputs_owned(self, user_id: UUID, public_id: UUID) -> bytes | None:
+        """The experiment's frozen inputs, wherever the owner's rows hold them."""
+        digest = (
+            select(ExperimentRow.inputs_hash)
+            .where(
+                ExperimentRow.public_id == public_id,
+                ExperimentRow.user_id == user_id,
+            )
+            .scalar_subquery()
+        )
         with SessionFactory() as session:
             return session.scalar(
-                select(ExperimentRow.inputs).where(
-                    ExperimentRow.public_id == public_id,
+                select(ExperimentRow.inputs)
+                .where(
                     ExperimentRow.user_id == user_id,
+                    ExperimentRow.inputs_hash == digest,
+                    ExperimentRow.inputs.is_not(None),
                 )
+                .limit(1)
             )
 
     def list_owned(self, user_id: UUID, limit: int = 20) -> list[ExperimentSummary]:
@@ -172,13 +212,45 @@ class ExperimentRepository:
         return summaries
 
     def delete_owned(self, user_id: UUID, public_id: UUID) -> bool:
+        """Delete one experiment; a replay sharing its inputs inherits them."""
         with SessionFactory() as session, session.begin():
-            result = session.execute(
-                delete(ExperimentRow).where(
-                    ExperimentRow.public_id == public_id,
-                    ExperimentRow.user_id == user_id,
-                )
+            owned = (
+                ExperimentRow.public_id == public_id,
+                ExperimentRow.user_id == user_id,
             )
+            digest = session.scalar(
+                select(ExperimentRow.inputs_hash)
+                .where(*owned, ExperimentRow.inputs.is_not(None))
+                .with_for_update()
+            )
+            # Only the last row holding this blob hands it on.
+            if digest is not None and not session.scalar(
+                select(func.count()).where(
+                    ExperimentRow.user_id == user_id,
+                    ExperimentRow.inputs_hash == digest,
+                    ExperimentRow.inputs.is_not(None),
+                    ExperimentRow.public_id != public_id,
+                )
+            ):
+                heir = session.scalar(
+                    select(ExperimentRow.id)
+                    .where(
+                        ExperimentRow.user_id == user_id,
+                        ExperimentRow.inputs_hash == digest,
+                        ExperimentRow.inputs.is_(None),
+                    )
+                    .order_by(ExperimentRow.id)
+                    .limit(1)
+                    .with_for_update()
+                )
+                if heir is not None:
+                    blob = select(ExperimentRow.inputs).where(*owned)
+                    session.execute(
+                        update(ExperimentRow)
+                        .where(ExperimentRow.id == heir)
+                        .values(inputs=blob.scalar_subquery())
+                    )
+            result = session.execute(delete(ExperimentRow).where(*owned))
             return bool(result.rowcount)  # type: ignore[attr-defined]
 
     def count_owned(self, user_id: UUID) -> int:
@@ -194,10 +266,10 @@ class ExperimentRepository:
             return int(session.scalar(select(func.count()).where(*conditions)) or 0)
 
     def total_stored_bytes(self) -> int:
-        """Frozen inputs plus stored results, as Postgres stores them."""
-        stored = ExperimentRow.inputs_bytes + func.coalesce(
-            func.pg_column_size(ExperimentRow.result), 0
-        )
+        """Frozen inputs plus stored results, counting each stored blob once."""
+        stored = func.coalesce(
+            func.octet_length(ExperimentRow.inputs), 0
+        ) + func.coalesce(func.pg_column_size(ExperimentRow.result), 0)
         with SessionFactory() as session:
             return int(session.scalar(select(func.coalesce(func.sum(stored), 0))) or 0)
 

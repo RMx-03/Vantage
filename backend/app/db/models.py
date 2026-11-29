@@ -296,6 +296,12 @@ class ExperimentRow(Base):
             "started_at",
             postgresql_where=text("status = 'running'"),
         ),
+        Index(
+            "ux_experiments_one_running_per_owner",
+            "user_id",
+            unique=True,
+            postgresql_where=text("status = 'running'"),
+        ),
         {"schema": "vantage_app"},
     )
 
