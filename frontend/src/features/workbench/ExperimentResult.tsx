@@ -283,7 +283,14 @@ function ResultBody({ experiment }: { experiment: Experiment }) {
   );
 }
 
+const TRIAL_OUTCOME = { succeeded: 'Ran', failed: 'Failed', not_run: 'Not run' } as const;
+
 function WalkForward({ result }: { result: WalkForwardResult }) {
+  const chosen = (index: number | null) => {
+    if (index === null) return 'none';
+    const trial = result.trials.find((t) => t.index === index);
+    return trial ? `#${index + 1} ${describeStrategy(trial.params)}` : `#${index + 1}`;
+  };
   return (
     <Panel className="flex flex-col gap-4">
       <PanelHeader icon="timeline">Walk-forward evaluation</PanelHeader>
@@ -314,13 +321,39 @@ function WalkForward({ result }: { result: WalkForwardResult }) {
                   <tr key={w.test_start} className="border-t border-outline-variant/40">
                     <td className="p-2">{w.train_start} → {w.train_end}</td>
                     <td className="p-2">{w.test_start} → {w.test_end}</td>
-                    <td className="p-2">{w.selected === null ? 'none' : `#${w.selected + 1}`}</td>
+                    <td className="p-2">{chosen(w.selected)}</td>
                     <td className="p-2">{num(w.train_sharpe)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+          {result.trials.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm font-label">
+                <caption className="sr-only">Candidate trials</caption>
+                <thead>
+                  <tr className="text-[10px] uppercase tracking-widest text-outline">
+                    <th scope="col" className="p-2">Candidate</th>
+                    <th scope="col" className="p-2">Settings</th>
+                    <th scope="col" className="p-2">Outcome</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {result.trials.map((t) => (
+                    <tr key={t.index} className="border-t border-outline-variant/40">
+                      <td className="p-2">#{t.index + 1}</td>
+                      <td className="p-2">{describeStrategy(t.params)}</td>
+                      <td className="p-2">
+                        {TRIAL_OUTCOME[t.status]}
+                        {t.error ? `: ${t.error}` : ''}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
           {result.oos_metrics && (
             <MetricsTable
               caption="Out-of-sample metrics"

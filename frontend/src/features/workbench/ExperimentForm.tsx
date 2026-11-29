@@ -1,4 +1,4 @@
-import type { FormEvent, ReactNode } from 'react';
+import { useEffect, useRef, type FormEvent, type ReactNode } from 'react';
 import { MicroLabel, Panel } from '../../components/ui';
 import type { Template } from '../../types/experiments';
 import type { ExperimentForm as Form, FormErrors, FormField } from './specBuilder';
@@ -42,6 +42,13 @@ export default function ExperimentForm({
     onChange: (next: string) => onChange(name, next),
   });
 
+  const formRef = useRef<HTMLFormElement>(null);
+  const invalid = Object.keys(errors).length;
+  // Each failed check sets a new errors object: take the user to the first problem.
+  useEffect(() => {
+    formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [errors]);
+
   const submit = (e: FormEvent) => {
     e.preventDefault();
     onSubmit();
@@ -49,7 +56,12 @@ export default function ExperimentForm({
 
   return (
     <Panel className="flex flex-col gap-6">
-      <form onSubmit={submit} noValidate className="flex flex-col gap-6">
+      <form ref={formRef} onSubmit={submit} noValidate className="flex flex-col gap-6">
+        {invalid > 0 && (
+          <p role="alert" className="text-sm text-error font-body">
+            Fix {invalid} {invalid === 1 ? 'field' : 'fields'} before continuing.
+          </p>
+        )}
         <Field {...field('question', 'Question', 'What do you want to learn?')} multiline />
         <Field {...field('hypothesis', 'Hypothesis', 'Optional')} multiline />
         <div className="grid gap-6 md:grid-cols-[2fr_1fr]">
