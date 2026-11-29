@@ -271,7 +271,8 @@ def test_capacity_and_draining_send_retry_after(client, make_user) -> None:
     finally:
         full.shutdown()
     assert (busy.status_code, draining.status_code) == (429, 503)
-    assert busy.headers["Retry-After"] == draining.headers["Retry-After"] == "5"
+    # A run can hold the slot for minutes; a restart is over in seconds.
+    assert (busy.headers["Retry-After"], draining.headers["Retry-After"]) == ("60", "5")
 
 
 @pytest.mark.parametrize(
