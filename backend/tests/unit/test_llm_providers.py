@@ -682,13 +682,65 @@ def test_each_adapter_never_retries_permanent_errors(adapter, kind, metrics, new
         {**valid_interpretation_json(), "summary": "Revenue grew \u00bd percent."},
     ],
 )
-def test_each_adapter_never_retries_invalid_output(adapter, payload, metrics, news):
-    _, build = adapter
+def test_each_adapter_corrects_invalid_output_once(adapter, payload, metrics, news):
+    name, build = adapter
     provider, call, _ = build([payload, valid_interpretation_json()])
+    result = provider.interpret(symbol="AAPL", metrics=metrics, evidence=news.items)
+    assert result.evidence_ids == ["news-1"]
+    assert call.call_count == 2
+    first, second = (sent_input(name, c) for c in call.call_args_list)
+    assert "correction" not in first
+    assert second["correction"].startswith("Your previous reply was rejected")
+    assert {k: v for k, v in second.items() if k != "correction"} == first
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        "not json",
+        {**valid_interpretation_json(), "summary": "Revenue grew 25 percent."},
+        {**valid_interpretation_json(), "summary": "Buy AAPL."},
+    ],
+)
+def test_each_adapter_fails_when_the_correction_is_also_invalid(
+    adapter, payload, metrics, news
+):
+    _, build = adapter
+    provider, call, _ = build([payload, payload, valid_interpretation_json()])
     with pytest.raises(VantageError) as caught:
         provider.interpret(symbol="AAPL", metrics=metrics, evidence=news.items)
     assert caught.value.code == "MODEL_OUTPUT_INVALID"
-    assert call.call_count == 1
+    assert call.call_count == 2
+
+
+def test_correction_attempt_gets_no_transient_retry(adapter, metrics, news):
+    # Keeps the worst case inside the run deadline: one correction, no more.
+    name, build = adapter
+    provider, call, _ = build(
+        ["not json", transport_error(name, "timeout"), valid_interpretation_json()]
+    )
+    with pytest.raises(VantageError) as caught:
+        provider.interpret(symbol="AAPL", metrics=metrics, evidence=news.items)
+    assert caught.value.code == "MODEL_UNAVAILABLE"
+    assert call.call_count == 2
+
+
+def test_correction_names_the_rejected_wording(adapter, metrics, news):
+    name, build = adapter
+    bad = {**valid_interpretation_json(), "summary": "Shares fell for one session."}
+    provider, call, _ = build([bad, valid_interpretation_json()])
+    provider.interpret(symbol="AAPL", metrics=metrics, evidence=news.items)
+    assert '"one"' in sent_input(name, call.call_args_list[1])["correction"]
+
+
+def sent_input(name: str, call_args: Any) -> dict[str, Any]:
+    if name == "gemini":
+        content = call_args.kwargs["contents"]
+    elif name == "groq":
+        content = call_args.kwargs["messages"][1]["content"]
+    else:
+        content = call_args.kwargs["json"]["messages"][1]["content"]
+    return json.loads(content)
 
 
 def test_each_adapter_applies_timeout_and_disables_sdk_retries(adapter, metrics, news):
@@ -990,3 +1042,68 @@ def test_providers_return_attribution_using_company_specific_items(
         symbol="AAPL", metrics=metrics, evidence=news.items
     )
     assert downgraded.attribution == "unclear"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Analyst commentary indicated a positive outlook.",
+        "Overall, analyst commentary indicated the company as a strong performer.",
+        "Analysts were bullish on the services business.",
+        "Some analyst views turned more cautious after the report.",
+        "The company was described as a top performer in its sector.",
+    ],
+)
+def test_directional_analyst_wording_is_rejected(text: str) -> None:
+    with pytest.raises(VantageError) as caught:
+        validate_interpretation(
+            {**valid_interpretation_json(), "summary": text}, {"news-1"}
+        )
+    assert caught.value.code == "MODEL_OUTPUT_INVALID"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Analyst commentary was present.",
+        "Analyst commentary noted growth in the advertising business.",
+        "Shares outperformed the sector, and news coverage was positive.",
+        "The company reported strong demand for its cloud services.",
+        "Analysts discussed the acquisition. The stock rose with positive momentum.",
+    ],
+)
+def test_neutral_analyst_mentions_and_other_stance_words_are_kept(text: str) -> None:
+    result = validate_interpretation(
+        {**valid_interpretation_json(), "summary": text}, {"news-1"}
+    )
+    assert result.summary == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The company was one of the top gainers in the session.",
+        "No one at the company commented on the report.",
+        "The companies compete with one another.",
+    ],
+)
+def test_one_as_a_pronoun_is_not_a_numeric_claim(text: str) -> None:
+    result = validate_interpretation(
+        {**valid_interpretation_json(), "summary": text}, {"news-1"}
+    )
+    assert result.summary == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Shares fell for one session.",
+        "It was one of three segments to grow.",
+        "One analyst firm changed its view.",
+    ],
+)
+def test_one_as_a_count_is_still_a_numeric_claim(text: str) -> None:
+    with pytest.raises(VantageError):
+        validate_interpretation(
+            {**valid_interpretation_json(), "summary": text}, {"news-1"}
+        )
