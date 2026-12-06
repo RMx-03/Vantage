@@ -1,7 +1,7 @@
 import math
 from datetime import date, datetime
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
@@ -152,6 +152,65 @@ class DailyBar(StrictModel):
     adjustment_state: Literal[
         "split_adjusted", "split_and_dividend_adjusted", "unadjusted"
     ]
+
+
+class PriceWindowSession(StrictModel):
+    date: date
+    close: float  # the stored adjusted close
+    volume: int
+
+
+class ContextCloses(StrictModel):
+    symbol: Symbol
+    closes: list[float | None]  # aligned to the sessions; None = date missing
+
+
+class PriceWindow(StrictModel):
+    run_id: UUID
+    symbol: Symbol
+    adjustment_state: Literal[
+        "split_adjusted", "split_and_dividend_adjusted", "unadjusted"
+    ]
+    sessions: list[PriceWindowSession]
+    market: ContextCloses | None
+    sector: ContextCloses | None
+
+
+def build_price_window(
+    run_id: UUID | str,
+    symbol: str,
+    price_bars: list[Any],
+    context_bars: dict[str, list[Any]] | None,
+) -> PriceWindow:
+    """Map a snapshot's stored bars to the chart payload (non-empty price_bars)."""
+    bars = sorted(
+        (DailyBar.model_validate(b) for b in price_bars), key=lambda b: b.session_date
+    )
+
+    def aligned(key: str) -> ContextCloses:
+        by_date = {
+            b.session_date: b.adjusted_close
+            for b in map(DailyBar.model_validate, (context_bars or {})[key])
+        }
+        return ContextCloses(
+            symbol=key, closes=[by_date.get(b.session_date) for b in bars]
+        )
+
+    keys = list(context_bars or {})
+    sector_key = next((k for k in keys if k != "SPY"), None)
+    return PriceWindow(
+        run_id=UUID(str(run_id)),
+        symbol=symbol,
+        adjustment_state=bars[0].adjustment_state,
+        sessions=[
+            PriceWindowSession(
+                date=b.session_date, close=b.adjusted_close, volume=b.volume
+            )
+            for b in bars
+        ],
+        market=aligned("SPY") if "SPY" in keys else None,
+        sector=aligned(sector_key) if sector_key else None,
+    )
 
 
 class MarketSnapshot(StrictModel):
