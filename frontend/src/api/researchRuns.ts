@@ -1,5 +1,5 @@
 import { getAccessToken, refresh } from '../lib/authClient';
-import type { ResearchRun, ResearchRunPage, SafeError } from '../types/research';
+import type { PriceWindow, ResearchRun, ResearchRunPage, SafeError } from '../types/research';
 
 export class ApiError extends Error {
   status: number;
@@ -98,3 +98,7 @@ export const listResearchRuns = (before?: string): Promise<ResearchRunPage> =>
   request<ResearchRunPage>(
     `/research-runs?limit=20${before ? `&before=${encodeURIComponent(before)}` : ''}`
   );
+
+/** The run's stored session window; 404 when the run has no snapshot or is not the caller's. */
+export const getPriceWindow = (id: string): Promise<PriceWindow> =>
+  request<PriceWindow>(`/research-runs/${id}/price-window`);

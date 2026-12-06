@@ -171,3 +171,16 @@ export interface DisplayPreferences {
   direction: DirectionTheme;
   mode: ReportMode;
 }
+export interface PriceWindowSession {
+  date: string;
+  close: number; // close = adjusted close
+  volume: number;
+}
+export interface PriceWindow {
+  run_id: string;
+  symbol: string;
+  adjustment_state: 'split_adjusted' | 'split_and_dividend_adjusted' | 'unadjusted';
+  sessions: PriceWindowSession[];
+  market: { symbol: 'SPY'; closes: (number | null)[] } | null; // aligned to sessions
+  sector: { symbol: string; closes: (number | null)[] } | null; // aligned to sessions
+}

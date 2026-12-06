@@ -1,4 +1,6 @@
-// Raw MS price bars from the report redesign reference data; PR 5 builds priceWindowFixture from it.
+import type { PriceWindow } from "../types/research";
+
+// Raw MS price bars from the report redesign reference data (the run's stored `_bars`).
 export const msPriceBarsRaw = {
   dates: [
     "2026-10-29",
@@ -60,3 +62,17 @@ export const msPriceBarsRaw = {
   ],
   sectorSymbol: "XLF",
 } as const;
+
+/** The MS run's window as `GET /research-runs/{id}/price-window` returns it. */
+export const priceWindowFixture: PriceWindow = {
+  run_id: "0f2777d1-0640-4724-85b7-cd15d1a60d45",
+  symbol: "MS",
+  adjustment_state: msPriceBarsRaw.adjustment,
+  sessions: msPriceBarsRaw.dates.map((date, i) => ({
+    date,
+    close: msPriceBarsRaw.close[i],
+    volume: msPriceBarsRaw.volume[i],
+  })),
+  market: { symbol: "SPY", closes: [...msPriceBarsRaw.spy] },
+  sector: { symbol: msPriceBarsRaw.sectorSymbol, closes: [...msPriceBarsRaw.sector] },
+};
