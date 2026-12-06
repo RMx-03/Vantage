@@ -29,7 +29,8 @@ export const initialSelection: ReportSelection = {
   tab: 'ai',
 };
 
-const shows = (filter: string, f: EvidenceFacts): boolean =>
+/** Whether a Sources filter keeps an evidence item. */
+export const matchesFilter = (filter: string, f: EvidenceFacts): boolean =>
   filter === 'all' ||
   (filter === 'cited'
     ? f.cited
@@ -49,7 +50,7 @@ export function reportSelectionReducer(
         ...s,
         evidence: a.id,
         tab: 'sources',
-        filter: shows(s.filter, a.facts) ? s.filter : 'all',
+        filter: matchesFilter(s.filter, a.facts) ? s.filter : 'all',
       };
     case 'setFilter':
       return { ...s, filter: a.filter };
