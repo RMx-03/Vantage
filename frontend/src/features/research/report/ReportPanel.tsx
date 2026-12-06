@@ -45,7 +45,14 @@ export default function ReportPanel({
           </div>
         )}
       </div>
-      <div className={`flex-1 ${bodyClassName} ${fit ? 'min-h-0 overflow-auto' : ''}`}>{children}</div>
+      {fit ? (
+        // A body that scrolls on its own must take keyboard focus, or rows below the fold are mouse-only.
+        <div role="group" aria-labelledby={titleId} tabIndex={0} className={`flex-1 ${bodyClassName} min-h-0 overflow-auto`}>
+          {children}
+        </div>
+      ) : (
+        <div className={`flex-1 ${bodyClassName}`}>{children}</div>
+      )}
     </section>
   );
 }

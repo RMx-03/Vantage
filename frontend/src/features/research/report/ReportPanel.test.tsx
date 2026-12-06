@@ -21,4 +21,13 @@ describe('ReportPanel', () => {
     rerender(<ReportPanel title="Metrics" fit>body</ReportPanel>);
     expect(body()).toHaveClass('min-h-0', 'overflow-auto');
   });
+
+  it('lets the keyboard reach a fit-mode body that scrolls, named by the panel title', () => {
+    const { rerender } = render(<ReportPanel title="Metrics">body</ReportPanel>);
+    expect(screen.getByText('body')).not.toHaveAttribute('tabindex');
+    rerender(<ReportPanel title="Metrics" fit>body</ReportPanel>);
+    const scroller = screen.getByRole('group', { name: 'Metrics' });
+    expect(scroller).toHaveTextContent('body');
+    expect(scroller).toHaveAttribute('tabindex', '0');
+  });
 });
