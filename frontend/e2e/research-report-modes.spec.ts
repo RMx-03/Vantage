@@ -8,17 +8,16 @@ async function installMocks(page: Page) {
   await mockAuth(page);
 
   const running = { ...msReviewRunV3, workflow_status: 'running', research_status: null, summary: null };
-  const reads = new Map<string, number>();
+  let finished = false;
 
-  // The created run reads as running once, then finished; the other run is finished already.
+  // The created run reads as running until the test has seen it running (a cold dev server can
+  // take seconds to build the report chunk); the other run is finished already.
   await page.route('**/api/v1/research-runs/*', async (route) => {
     const run = route.request().url().includes(msftInformationalRunV3.run_id) ? msftInformationalRunV3 : msReviewRunV3;
-    const count = (reads.get(run.run_id) ?? 0) + 1;
-    reads.set(run.run_id, count);
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify(run === msReviewRunV3 && count === 1 ? running : run),
+      body: JSON.stringify(run === msReviewRunV3 && !finished ? running : run),
     });
   });
 
@@ -33,6 +32,7 @@ async function installMocks(page: Page) {
           },
     );
   });
+  return { finish: () => (finished = true) };
 }
 
 /** The page's own copy, with every string that came from the API removed (headlines may use any word). */
@@ -54,7 +54,7 @@ test.describe('Research report, mode D (report-modes flag on, route-mocked)', ()
   test.use({ viewport: { width: 1024, height: 768 } });
 
   test('creates, inspects, reopens and opens the receipt of a run', async ({ page }) => {
-    await installMocks(page);
+    const created = await installMocks(page);
     await page.goto('/app');
 
     // No run open: today's hero.
@@ -62,8 +62,10 @@ test.describe('Research report, mode D (report-modes flag on, route-mocked)', ()
     await page.getByLabel(/US equity symbol/i).fill('MS');
     await page.getByRole('button', { name: /Run research/i }).click();
 
-    await expect(page.getByText('Running research analysis for MS…')).toBeVisible();
+    // The first wait may include the dev server building the lazy report chunk.
+    await expect(page.getByText('Running research analysis for MS…')).toBeVisible({ timeout: 15_000 });
     await expect(page).toHaveURL(/\/app\/research\/[0-9a-f-]+/i);
+    created.finish();
 
     // Inspect: the stacked panels under the header strip.
     await expect(page.getByRole('heading', { level: 1, name: 'MS', exact: true })).toBeVisible();
@@ -75,6 +77,7 @@ test.describe('Research report, mode D (report-modes flag on, route-mocked)', ()
     await expect(page.getByRole('group', { name: 'Data quality' })).toBeVisible();
     await expect(page.getByText('Agentic Quant Terminal')).toHaveCount(0);
     await expect(page.getByRole('tablist')).toHaveCount(0);
+    expect((await measureFit(page)).headline, 'headline cells').toEqual([]);
 
     // D scrolls inside `main`, never the document.
     const scroll = await page.evaluate(() => {
@@ -150,10 +153,16 @@ async function installFinishedRuns(page: Page) {
   );
 }
 
-/** Page and `main` overflow, and every horizontal scroller under `main` that actually overflows. */
+/**
+ * Page and `main` overflow, every horizontal scroller under `main` that actually overflows, and
+ * every header-strip headline cell whose content is wider than the cell (values must not touch).
+ */
 const measureFit = (page: Page) =>
   page.evaluate(() => {
     const main = document.querySelector('main')!;
+    const headline = [...main.querySelectorAll('dl > div[title]')]
+      .filter((c) => c.scrollWidth > c.clientWidth)
+      .map((c) => `${c.getAttribute('title')} +${c.scrollWidth - c.clientWidth}px`);
     const horizontal = [...main.querySelectorAll('*')]
       .filter((e) => /auto|scroll/.test(getComputedStyle(e).overflowX) && e.scrollWidth > e.clientWidth + 1)
       .map((e) => {
@@ -164,6 +173,7 @@ const measureFit = (page: Page) =>
       page: document.scrollingElement!.scrollHeight - window.innerHeight,
       main: main.scrollHeight - main.clientHeight,
       horizontal,
+      headline,
     };
   });
 
@@ -171,6 +181,7 @@ test.describe('Research report, mode A (fits one screen)', () => {
   for (const [width, height] of [
     [1440, 900],
     [1280, 800],
+    [1280, 700],
   ]) {
     for (const [state, run] of [
       ['review', msReviewRunV3],
@@ -198,6 +209,7 @@ test.describe('Research report, mode A (fits one screen)', () => {
           expect(fit.page, `${name}: page scroll`).toBeLessThanOrEqual(0);
           expect(fit.main, `${name}: main scroll`).toBeLessThanOrEqual(0);
           expect(fit.horizontal, `${name}: horizontal overflow`).toEqual([]);
+          expect(fit.headline, `${name}: headline cells`).toEqual([]);
         }
 
         await page.getByRole('tab', { name: 'AI', exact: true }).click();
