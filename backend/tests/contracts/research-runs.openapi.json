@@ -101,6 +101,36 @@
         "title": "ComponentQuality",
         "type": "string"
       },
+      "ContextCloses": {
+        "additionalProperties": false,
+        "properties": {
+          "closes": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Closes",
+            "type": "array"
+          },
+          "symbol": {
+            "pattern": "^[A-Z][A-Z0-9.]{0,9}$",
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "closes"
+        ],
+        "title": "ContextCloses",
+        "type": "object"
+      },
       "DataQuality": {
         "additionalProperties": false,
         "properties": {
@@ -432,6 +462,92 @@
         ],
         "title": "OverallQuality",
         "type": "string"
+      },
+      "PriceWindow": {
+        "additionalProperties": false,
+        "properties": {
+          "adjustment_state": {
+            "enum": [
+              "split_adjusted",
+              "split_and_dividend_adjusted",
+              "unadjusted"
+            ],
+            "title": "Adjustment State",
+            "type": "string"
+          },
+          "market": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContextCloses"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "sector": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContextCloses"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/PriceWindowSession"
+            },
+            "title": "Sessions",
+            "type": "array"
+          },
+          "symbol": {
+            "pattern": "^[A-Z][A-Z0-9.]{0,9}$",
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "symbol",
+          "adjustment_state",
+          "sessions",
+          "market",
+          "sector"
+        ],
+        "title": "PriceWindow",
+        "type": "object"
+      },
+      "PriceWindowSession": {
+        "additionalProperties": false,
+        "properties": {
+          "close": {
+            "title": "Close",
+            "type": "number"
+          },
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "volume": {
+            "title": "Volume",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "date",
+          "close",
+          "volume"
+        ],
+        "title": "PriceWindowSession",
+        "type": "object"
       },
       "ProviderRecord": {
         "additionalProperties": false,
@@ -1267,6 +1383,55 @@
           }
         ],
         "summary": "Get Run",
+        "tags": [
+          "research-runs"
+        ]
+      }
+    },
+    "/api/v1/research-runs/{run_id}/price-window": {
+      "get": {
+        "description": "The run's stored 21-session adjusted closes and volume, with SPY and sector\ncloses aligned by date. Owner-scoped exactly like GET /research-runs/{run_id}.",
+        "operationId": "get_price_window_api_v1_research_runs__run_id__price_window_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceWindow"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Price Window",
         "tags": [
           "research-runs"
         ]

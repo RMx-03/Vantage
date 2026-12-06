@@ -664,6 +664,91 @@ def test_get_cross_user_returns_404(
     assert owner_resp.json()["run_id"] == run_id
 
 
+def test_price_window_owner_gets_stored_series(
+    client: TestClient, executor: RunExecutor, auth_headers: dict
+) -> None:
+    run_id = _complete(client, executor, auth_headers)["run_id"]
+    response = client.get(
+        f"/api/v1/research-runs/{run_id}/price-window", headers=auth_headers
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body) == {
+        "run_id",
+        "symbol",
+        "adjustment_state",
+        "sessions",
+        "market",
+        "sector",
+    }
+    assert body["run_id"] == run_id
+    assert body["symbol"] == "AAPL"
+    assert body["adjustment_state"] == "split_adjusted"
+    assert len(body["sessions"]) == 25
+    assert set(body["sessions"][0]) == {"date", "close", "volume"}
+    dates = [s["date"] for s in body["sessions"]]
+    assert dates == sorted(dates)
+    assert body["sessions"][0]["close"] == 152.0
+    assert body["market"] is None and body["sector"] is None
+
+
+def test_price_window_other_owner_gets_the_same_404_as_get_run(
+    client: TestClient,
+    executor: RunExecutor,
+    auth_headers: dict,
+    other_auth_headers: dict,
+) -> None:
+    run_id = _complete(client, executor, auth_headers)["run_id"]
+    foreign = client.get(
+        f"/api/v1/research-runs/{run_id}/price-window", headers=other_auth_headers
+    )
+    reference = client.get(
+        f"/api/v1/research-runs/{run_id}", headers=other_auth_headers
+    )
+    assert foreign.status_code == 404
+    assert foreign.content == reference.content
+    assert foreign.json()["detail"]["code"] == "RUN_NOT_FOUND"
+    unknown = client.get(
+        f"/api/v1/research-runs/{uuid4()}/price-window", headers=auth_headers
+    )
+    assert unknown.status_code == 404
+    assert unknown.content == foreign.content
+
+
+def test_price_window_without_snapshot_is_unavailable_to_owner_only(
+    client: TestClient,
+    executor: RunExecutor,
+    auth_headers: dict,
+    other_auth_headers: dict,
+    mock_market,
+) -> None:
+    mock_market.fetch_daily_snapshot.side_effect = VantageError(
+        code="MARKET_DATA_PROVIDER_FAILED",
+        safe_message="Failed to retrieve market prices.",
+    )
+    run_id = _complete(client, executor, auth_headers)["run_id"]
+    url = f"/api/v1/research-runs/{run_id}/price-window"
+
+    owner = client.get(url, headers=auth_headers)
+    assert owner.status_code == 404
+    assert owner.json()["detail"]["code"] == "PRICE_WINDOW_UNAVAILABLE"
+
+    # A foreign caller must not learn that the run exists or lacks a snapshot.
+    foreign = client.get(url, headers=other_auth_headers)
+    reference = client.get(
+        f"/api/v1/research-runs/{run_id}", headers=other_auth_headers
+    )
+    assert foreign.status_code == 404
+    assert foreign.json()["detail"]["code"] == "RUN_NOT_FOUND"
+    assert foreign.content == reference.content
+
+
+def test_price_window_requires_a_session(client: TestClient) -> None:
+    app.dependency_overrides.pop(get_current_user)
+    response = client.get(f"/api/v1/research-runs/{uuid4()}/price-window")
+    assert response.status_code == 401
+
+
 def test_list_owned_pagination(
     client: TestClient, executor: RunExecutor, auth_headers: dict
 ) -> None:

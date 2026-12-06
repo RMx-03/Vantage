@@ -68,7 +68,11 @@ def test_research_run_contract_matches_snapshot() -> None:
     expected = json.loads(snapshot_path.read_text(encoding="utf-8"))
     actual = canonicalize(
         app.openapi(),
-        paths=["/api/v1/research-runs", "/api/v1/research-runs/{run_id}"],
+        paths=[
+            "/api/v1/research-runs",
+            "/api/v1/research-runs/{run_id}",
+            "/api/v1/research-runs/{run_id}/price-window",
+        ],
     )
     assert actual == expected
 
