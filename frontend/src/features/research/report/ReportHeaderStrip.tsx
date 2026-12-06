@@ -31,8 +31,8 @@ const muted = (text: string) => <span className="text-outline font-body font-nor
 
 function HeadlineValue({ run, metricKey }: { run: ResearchRun; metricKey: string }) {
   const m = run.metrics.find((x) => x.key === metricKey);
-  // A metric the run never computed is absent, which is not the same as a missing value.
-  if (!m) return muted('Not configured');
+  // An absent metric says nothing about why it is missing, so it reads as a missing value.
+  if (!m) return muted('Unavailable');
   const formatted = formatMetricValue(m.value, m.unit);
   if (isDirectionalMetric(m.key)) return <SignedValue value={m.value} formatted={formatted} />;
   return formatted === null ? muted('Unavailable') : <span className="text-on-surface">{formatted}</span>;

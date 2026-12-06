@@ -18,6 +18,13 @@ describe('ReceiptDrawer', () => {
     expect(within(dialog).getAllByText(msReviewRunV3.run_id).length).toBeGreaterThan(0);
   });
 
+  it('shows a receipt icon in its header, not the history icon', () => {
+    render(<ReceiptDrawer run={msReviewRunV3} open onClose={vi.fn()} />);
+    const dialog = screen.getByRole('dialog', { name: 'Run receipt' });
+    expect(dialog.querySelector('.lucide-receipt-text')).toBeInTheDocument();
+    expect(dialog.querySelector('.lucide-history')).not.toBeInTheDocument();
+  });
+
   it('keeps a missing snapshot visible as not recorded', () => {
     render(<ReceiptDrawer run={msFailed} open onClose={vi.fn()} />);
     expect(screen.getByText('Snapshot provenance was not recorded for this run.')).toBeInTheDocument();

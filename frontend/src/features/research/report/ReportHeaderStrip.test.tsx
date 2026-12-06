@@ -54,6 +54,16 @@ describe('ReportHeaderStrip', () => {
     expect(screen.getByTitle('20-session annualized volatility')).toHaveTextContent('Unavailable');
   });
 
+  it('shows Unavailable, not a cause, for a headline metric absent from the run', () => {
+    renderStrip({
+      ...msReviewRunV3,
+      metrics: msReviewRunV3.metrics.filter((m) => m.key !== 'excess_return_20_vs_sector'),
+    });
+    const cell = screen.getByTitle('vs sector 20D');
+    expect(cell).toHaveTextContent('Unavailable');
+    expect(cell).not.toHaveTextContent('Not configured');
+  });
+
   it('marks a cell whose metric a reason references, in words as well as an icon', () => {
     renderStrip(msReviewRunV3);
     expect(screen.getByTitle('20-session annualized volatility')).toHaveTextContent('Flagged by a reason');

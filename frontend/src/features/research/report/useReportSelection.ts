@@ -53,7 +53,10 @@ export function reportSelectionReducer(
         filter: matchesFilter(s.filter, a.facts) ? s.filter : 'all',
       };
     case 'setFilter':
-      return { ...s, filter: a.filter };
+      // A reason's linked sources live in the Sources tab; show them where they are.
+      return a.filter.startsWith('reason:')
+        ? { ...s, filter: a.filter, tab: 'sources' }
+        : { ...s, filter: a.filter };
     case 'setTab':
       return { ...s, tab: a.tab };
   }

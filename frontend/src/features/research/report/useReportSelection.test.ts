@@ -48,6 +48,17 @@ describe('reportSelectionReducer', () => {
     expect(s.filter).toBe('reason:X');
   });
 
+  it('setFilter on a reason opens the sources tab, so the linked sources are visible', () => {
+    const s = reduce(initialSelection, { type: 'setFilter', filter: 'reason:CODE' });
+    expect(s).toMatchObject({ filter: 'reason:CODE', tab: 'sources' });
+  });
+
+  it('setFilter on any other filter keeps the current tab', () => {
+    for (const filter of ['all', 'cited', 'news', 'filing', 'insider_transaction']) {
+      expect(reduce(initialSelection, { type: 'setFilter', filter }).tab).toBe('ai');
+    }
+  });
+
   it('setFilter accepts reason filters', () => {
     expect(reduce(initialSelection, { type: 'setFilter', filter: 'reason:CODE' }).filter).toBe(
       'reason:CODE',
