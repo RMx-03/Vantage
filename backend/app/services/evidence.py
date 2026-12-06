@@ -118,20 +118,36 @@ def _dedupe(snapshots: Sequence[NewsSnapshot]) -> list[NewsItem]:
     return kept
 
 
+def _newest_first(item: NewsItem) -> tuple[bool, float, str]:
+    return (
+        item.event_time is None,
+        -(item.event_time.timestamp()) if item.event_time else 0.0,
+        item.evidence_id,
+    )
+
+
+def _take_turns(items: list[NewsItem], limit: int) -> list[NewsItem]:
+    """Fill the cap one item per provider in turn, so a provider whose news is all
+    newer cannot take every slot. A provider that runs short leaves its turns to
+    the others."""
+    queues: dict[str, list[NewsItem]] = {}
+    for item in items:
+        queues.setdefault(item.provider, []).append(item)
+    picked: list[NewsItem] = []
+    while len(picked) < limit and any(queues.values()):
+        for queue in queues.values():
+            if queue and len(picked) < limit:
+                picked.append(queue.pop(0))
+    return sorted(picked, key=_newest_first)
+
+
 def merge_news(
     snapshots: Sequence[NewsSnapshot], *, symbol: str, limit: int
 ) -> NewsSnapshot:
     if len(snapshots) == 1:
         return snapshots[0]
 
-    items = _dedupe(snapshots)
-    items.sort(
-        key=lambda i: (
-            i.event_time is None,
-            -(i.event_time.timestamp()) if i.event_time else 0.0,
-            i.evidence_id,
-        )
-    )
+    items = sorted(_dedupe(snapshots), key=_newest_first)
 
     succeeded = [s for s in snapshots if s.quality != ComponentQuality.FAILED]
     failed_count = len(snapshots) - len(succeeded)
@@ -154,7 +170,7 @@ def merge_news(
     ends = [s.coverage_end for s in snapshots if s.coverage_end is not None]
     return NewsSnapshot(
         symbol=symbol,
-        items=items[:limit],
+        items=_take_turns(items, limit),
         provider=",".join(s.provider for s in snapshots),
         retrieved_at=max(s.retrieved_at for s in snapshots),
         coverage_start=min(starts) if starts else None,

@@ -259,3 +259,31 @@ def test_non_latin_titles_without_urls_do_not_merge() -> None:
         [_snap("alpaca", [a]), _snap("finnhub", [f])], symbol="AAPL", limit=10
     )
     assert len(merged.items) == 2
+
+
+def _hourly(provider: str, count: int, start: datetime) -> list[NewsItem]:
+    return [
+        _item(provider, f"{provider} {n}", event_time=start + timedelta(hours=n))
+        for n in range(count)
+    ]
+
+
+def test_cap_shares_slots_between_providers() -> None:
+    # Live Finnhub news is often all newer than Alpaca's; newest-first alone
+    # would fill every slot from one provider.
+    older = _snap("alpaca", _hourly("alpaca", 5, T0 - timedelta(days=2)))
+    newer = _snap("finnhub", _hourly("finnhub", 5, T0))
+    merged = merge_news([older, newer], symbol="AAPL", limit=4)
+    assert [i.evidence_id for i in merged.items] == [
+        "finnhub-finnhub 4",
+        "finnhub-finnhub 3",
+        "alpaca-alpaca 4",
+        "alpaca-alpaca 3",
+    ]
+
+
+def test_cap_fills_from_the_other_provider_when_one_runs_short() -> None:
+    short = _snap("alpaca", _hourly("alpaca", 1, T0 - timedelta(days=2)))
+    full = _snap("finnhub", _hourly("finnhub", 5, T0))
+    merged = merge_news([short, full], symbol="AAPL", limit=4)
+    assert [i.provider for i in merged.items] == ["finnhub"] * 3 + ["alpaca"]
