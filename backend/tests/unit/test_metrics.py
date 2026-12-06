@@ -9,6 +9,7 @@ from app.domain.research import (
     ComponentQuality,
     CrossCheckClose,
     DailyBar,
+    EvidenceDetails,
     FilingsSnapshot,
     FundamentalsSnapshot,
     MacroObservation,
@@ -343,7 +344,7 @@ def test_news_counts_inherit_missing_quality_even_when_zero() -> None:
 def test_metric_order_is_stable() -> None:
     metrics = calculate_metrics(snapshot([100.0] * 21), news_snapshot())
 
-    assert [metric.key for metric in metrics][:11] == [
+    assert [metric.key for metric in metrics][:12] == [
         "return_1_session",
         "return_5_sessions",
         "return_20_sessions",
@@ -354,15 +355,16 @@ def test_metric_order_is_stable() -> None:
         "price_missing_value_count",
         "price_duplicate_session_count",
         "news_item_count",
+        "news_company_item_count",
         "news_publisher_count",
     ]
-    assert [metric.key for metric in metrics][11:] == NEW_KEYS
+    assert [metric.key for metric in metrics][12:] == NEW_KEYS
 
 
-def test_metrics_use_v4_calculation_contract() -> None:
+def test_metrics_use_v5_calculation_contract() -> None:
     metrics = calculate_metrics(snapshot([100.0] * 21), news_snapshot())
 
-    assert {metric.calculation_version for metric in metrics} == {"eod-metrics-v4"}
+    assert {metric.calculation_version for metric in metrics} == {"eod-metrics-v5"}
 
 
 NEW_KEYS = [
@@ -407,14 +409,14 @@ def test_without_inputs_new_metrics_are_missing_and_no_crosscheck() -> None:
     metrics = calculate_metrics(snapshot([100.0] * 20 + [110.0]), news_snapshot())
     values = by_key(metrics)
 
-    assert len(metrics) == 22
+    assert len(metrics) == 23
     assert "price_crosscheck_max_deviation" not in values
     assert values["return_20_sessions"].value == pytest.approx(0.10)
     for key in NEW_KEYS:
         assert values[key].value is None
         assert values[key].quality == ComponentQuality.MISSING
         assert values[key].as_of == datetime(2026, 9, 14, tzinfo=UTC)
-        assert values[key].calculation_version == "eod-metrics-v4"
+        assert values[key].calculation_version == "eod-metrics-v5"
 
 
 def test_new_metric_definitions() -> None:
@@ -793,3 +795,31 @@ def test_crosscheck_failed_gives_missing_but_present() -> None:
 
     assert values["price_crosscheck_max_deviation"].value is None
     assert values["price_crosscheck_max_deviation"].quality == ComponentQuality.MISSING
+
+
+def test_company_news_count_counts_only_flagged_items() -> None:
+    def flagged(n: int, value: bool | None) -> NewsItem:
+        return NewsItem(
+            evidence_id=f"n{n}",
+            provider="finnhub",
+            title=f"Item {n}",
+            event_time=UTC_NOW,
+            retrieved_at=UTC_NOW,
+            details=EvidenceDetails(company_specific=value),
+        )
+
+    news = NewsSnapshot(
+        symbol="AAPL",
+        items=[flagged(0, True), flagged(1, False), flagged(2, True), flagged(3, None)],
+        provider="finnhub",
+        retrieved_at=UTC_NOW,
+        quality=ComponentQuality.FRESH,
+    )
+    values = by_key(calculate_metrics(snapshot([100.0] * 21), news))
+
+    company = values["news_company_item_count"]
+    assert company.value == 2
+    assert company.label == "Company-specific news items"
+    assert company.unit == "count"
+    assert company.quality == ComponentQuality.FRESH
+    assert values["news_item_count"].value == 4

@@ -16,7 +16,7 @@ from app.domain.research import (
 from app.services.quality import worse_component_quality
 from app.services.run_inputs import RunInputs
 
-METRICS_VERSION: Literal["eod-metrics-v4"] = "eod-metrics-v4"
+METRICS_VERSION: Literal["eod-metrics-v5"] = "eod-metrics-v5"
 
 MetricUnit = Literal["ratio", "percent", "usd", "count", "sessions", "index"]
 
@@ -35,6 +35,7 @@ METRIC_DEFINITIONS: dict[str, tuple[str, MetricUnit, int | None]] = {
     "price_missing_value_count": ("Rejected missing price values", "count", None),
     "price_duplicate_session_count": ("Duplicate price sessions", "count", None),
     "news_item_count": ("Accepted news items", "count", None),
+    "news_company_item_count": ("Company-specific news items", "count", None),
     "news_publisher_count": ("Distinct news publishers", "count", None),
     "excess_return_5_vs_spy": ("5-session excess return vs SPY", "ratio", 5),
     "excess_return_20_vs_spy": ("20-session excess return vs SPY", "ratio", 20),
@@ -192,6 +193,9 @@ def calculate_metrics(
         "price_missing_value_count": snapshot.missing_value_count,
         "price_duplicate_session_count": snapshot.duplicate_session_count,
         "news_item_count": len(news.items),
+        "news_company_item_count": sum(
+            1 for item in news.items if item.details and item.details.company_specific
+        ),
         "news_publisher_count": len(
             {item.publisher.strip().casefold() for item in news.items if item.publisher}
         ),
@@ -225,6 +229,7 @@ def calculate_metrics(
             "price_missing_value_count": snapshot.quality,
             "price_duplicate_session_count": snapshot.quality,
             "news_item_count": news.quality,
+            "news_company_item_count": news.quality,
             "news_publisher_count": news.quality,
         }
     )

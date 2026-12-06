@@ -98,7 +98,7 @@ def test_all_roles_from_the_fixture_provider(make_user) -> None:
     run = run_to_completion(service, user_id=user_id, symbol="AAPL", now=NOW)
 
     assert run.workflow_status == WorkflowStatus.SUCCEEDED
-    assert run.versions.metrics == "eod-metrics-v4"
+    assert run.versions.metrics == "eod-metrics-v5"
     assert run.versions.policy == "research-policy-v3"
     assert run.versions.response_schema == "research-run-response-v3"
     assert run.versions.workflow == "eod-research-v1"

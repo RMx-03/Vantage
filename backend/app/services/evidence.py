@@ -2,8 +2,9 @@
 
 import re
 from collections.abc import Sequence
-from datetime import timedelta
+from datetime import date, timedelta
 from urllib.parse import urlparse, urlunparse
+from zoneinfo import ZoneInfo
 
 from app.domain.research import (
     ComponentQuality,
@@ -15,6 +16,7 @@ from app.domain.research import (
 from app.domain.urls import normalize_url
 
 _TITLE_WINDOW = timedelta(hours=24)
+_NY = ZoneInfo("America/New_York")
 _NON_ALNUM = re.compile(r"[^a-z0-9]+")
 
 EVIDENCE_FILING_LIMIT = 10
@@ -64,21 +66,6 @@ def normalize_title(title: str) -> str:
     return _NON_ALNUM.sub(" ", title.lower()).strip()
 
 
-def _same_story(candidate: NewsItem, kept: NewsItem) -> bool:
-    cand_url = canonical_url(candidate.url)
-    if cand_url is not None and cand_url == canonical_url(kept.url):
-        return True
-    if candidate.event_time is None or kept.event_time is None:
-        return False
-    cand_title = normalize_title(candidate.title)
-    return (
-        # A title with no ASCII alphanumerics normalises to "": never a match.
-        bool(cand_title)
-        and cand_title == normalize_title(kept.title)
-        and abs(candidate.event_time - kept.event_time) <= _TITLE_WINDOW
-    )
-
-
 def _providers_of(item: NewsItem) -> list[str]:
     if item.details is not None and item.details.providers:
         return list(item.details.providers)
@@ -102,19 +89,38 @@ def _dedupe(snapshots: Sequence[NewsSnapshot]) -> list[NewsItem]:
             t[2],
         )
     )
+    # A story matches an earlier kept item with the same canonical URL, or the same
+    # normalized title within _TITLE_WINDOW when both are dated. Keys are computed
+    # once per item and looked up, so the full provider pool merges in linear time.
     kept: list[NewsItem] = []
+    by_url: dict[str, int] = {}
+    by_title: dict[str, list[int]] = {}
     for item, _index, _pos in walk:
-        for i, existing in enumerate(kept):
-            if _same_story(item, existing):
-                union = _providers_of(existing)
-                union.extend(p for p in _providers_of(item) if p not in union)
-                details = (existing.details or EvidenceDetails()).model_copy(
-                    update={"providers": union}
-                )
-                kept[i] = existing.model_copy(update={"details": details})
-                break
-        else:
-            kept.append(item)
+        url = canonical_url(item.url)
+        # A title with no ASCII alphanumerics normalises to "": never a match.
+        title = normalize_title(item.title) if item.event_time is not None else ""
+        matches = [by_url[url]] if url is not None and url in by_url else []
+        if title:
+            matches += [
+                i
+                for i in by_title.get(title, [])
+                if abs(item.event_time - kept[i].event_time) <= _TITLE_WINDOW  # type: ignore[operator]
+            ]
+        if matches:
+            i = min(matches)
+            existing = kept[i]
+            union = _providers_of(existing)
+            union.extend(p for p in _providers_of(item) if p not in union)
+            details = (existing.details or EvidenceDetails()).model_copy(
+                update={"providers": union}
+            )
+            kept[i] = existing.model_copy(update={"details": details})
+            continue
+        kept.append(item)
+        if url is not None:
+            by_url.setdefault(url, len(kept) - 1)
+        if title:
+            by_title.setdefault(title, []).append(len(kept) - 1)
     return kept
 
 
@@ -126,26 +132,67 @@ def _newest_first(item: NewsItem) -> tuple[bool, float, str]:
     )
 
 
-def _take_turns(items: list[NewsItem], limit: int) -> list[NewsItem]:
-    """Fill the cap one item per provider in turn, so a provider whose news is all
-    newer cannot take every slot. A provider that runs short leaves its turns to
-    the others."""
+def _interleave(queues: list[list[NewsItem]]) -> list[NewsItem]:
+    """One item from each queue in turn; a queue that runs out leaves its turns."""
+    order: list[NewsItem] = []
+    while any(queues):
+        for queue in queues:
+            if queue:
+                order.append(queue.pop(0))
+    return order
+
+
+def _provider_turns(items: list[NewsItem]) -> list[NewsItem]:
+    """Providers take turns, so one whose news is all newer cannot take every slot."""
     queues: dict[str, list[NewsItem]] = {}
     for item in items:
         queues.setdefault(item.provider, []).append(item)
-    picked: list[NewsItem] = []
-    while len(picked) < limit and any(queues.values()):
-        for queue in queues.values():
-            if queue and len(picked) < limit:
-                picked.append(queue.pop(0))
+    return _interleave(list(queues.values()))
+
+
+def _day_turns(items: list[NewsItem]) -> list[NewsItem]:
+    """New York days take turns, newest first, so one busy day cannot take every slot.
+
+    Undated items come after every dated one."""
+    days: dict[date, list[NewsItem]] = {}
+    undated: list[NewsItem] = []
+    for item in items:
+        if item.event_time is None:
+            undated.append(item)
+        else:
+            days.setdefault(item.event_time.astimezone(_NY).date(), []).append(item)
+    dated = _interleave([_provider_turns(day) for day in days.values()])
+    return dated + _provider_turns(undated)
+
+
+def _select(
+    items: list[NewsItem], *, limit: int, symbol: str, company_name: str | None
+) -> list[NewsItem]:
+    """Company-specific items first, then the rest spread across days; newest first."""
+    flagged = [_with_company_flag(i, symbol, company_name) for i in items]
+    company = [i for i in flagged if i.details and i.details.company_specific]
+    generic = [i for i in flagged if not (i.details and i.details.company_specific)]
+    picked = (_provider_turns(company) + _day_turns(generic))[: max(limit, 0)]
     return sorted(picked, key=_newest_first)
 
 
 def merge_news(
-    snapshots: Sequence[NewsSnapshot], *, symbol: str, limit: int
+    snapshots: Sequence[NewsSnapshot],
+    *,
+    symbol: str,
+    limit: int,
+    company_name: str | None = None,
 ) -> NewsSnapshot:
     if len(snapshots) == 1:
-        return snapshots[0]
+        only = snapshots[0]
+        items = sorted(only.items, key=_newest_first)
+        return only.model_copy(
+            update={
+                "items": _select(
+                    items, limit=limit, symbol=symbol, company_name=company_name
+                )
+            }
+        )
 
     items = sorted(_dedupe(snapshots), key=_newest_first)
 
@@ -170,7 +217,7 @@ def merge_news(
     ends = [s.coverage_end for s in snapshots if s.coverage_end is not None]
     return NewsSnapshot(
         symbol=symbol,
-        items=_take_turns(items, limit),
+        items=_select(items, limit=limit, symbol=symbol, company_name=company_name),
         provider=",".join(s.provider for s in snapshots),
         retrieved_at=max(s.retrieved_at for s in snapshots),
         coverage_start=min(starts) if starts else None,
@@ -236,6 +283,25 @@ def is_company_specific(
     )
 
 
+def usable_company_name(filings: FilingsSnapshot | None) -> str | None:
+    if filings is None or filings.quality in (
+        ComponentQuality.FAILED,
+        ComponentQuality.MISSING,
+    ):
+        return None
+    return filings.company_name
+
+
+def _with_company_flag(
+    item: NewsItem, symbol: str, company_name: str | None
+) -> NewsItem:
+    value = is_company_specific(item, symbol=symbol, company_name=company_name)
+    details = (item.details or EvidenceDetails()).model_copy(
+        update={"company_specific": value}
+    )
+    return item.model_copy(update={"details": details})
+
+
 def _recency_key(item: NewsItem) -> tuple[bool, float, str]:
     return (
         item.event_time is None,
@@ -248,13 +314,12 @@ def assemble_evidence(
     news: NewsSnapshot, filings: FilingsSnapshot | None, *, symbol: str
 ) -> list[NewsItem]:
     """One evidence list: merged news, recent filings and recent insider filings."""
-    company_name: str | None = None
+    company_name = usable_company_name(filings)
     selected: list[NewsItem] = list(news.items)
     if filings is not None and filings.quality not in (
         ComponentQuality.FAILED,
         ComponentQuality.MISSING,
     ):
-        company_name = filings.company_name
         filing_items = sorted(
             (i for i in filings.items if i.source_type == "filing"), key=_recency_key
         )
@@ -270,12 +335,6 @@ def assemble_evidence(
         selected += filing_items[:EVIDENCE_FILING_LIMIT]
         selected += insider_items[:EVIDENCE_INSIDER_LIMIT]
 
-    flagged: list[NewsItem] = []
-    for item in selected:
-        value = is_company_specific(item, symbol=symbol, company_name=company_name)
-        details = (item.details or EvidenceDetails()).model_copy(
-            update={"company_specific": value}
-        )
-        flagged.append(item.model_copy(update={"details": details}))
+    flagged = [_with_company_flag(i, symbol, company_name) for i in selected]
     flagged.sort(key=_recency_key)
     return flagged

@@ -9,7 +9,7 @@ export const METRIC_GROUP_ORDER: { group: MetricGroup; heading: string }[] = [
   { group: 'other', heading: 'Other' },
 ];
 
-/** The group of every metric key the backend emits (eod-metrics-v4). */
+/** The group of every metric key the backend emits (eod-metrics-v5). */
 export const METRIC_KEY_GROUPS: Record<string, MetricGroup> = {
   return_1_session: 'price',
   return_5_sessions: 'price',
@@ -30,6 +30,7 @@ export const METRIC_KEY_GROUPS: Record<string, MetricGroup> = {
   yield_curve_10y_2y: 'macro',
   vix_close: 'macro',
   news_item_count: 'evidence',
+  news_company_item_count: 'evidence',
   news_publisher_count: 'evidence',
   filing_count_30d: 'evidence',
   insider_filing_count_90d: 'evidence',

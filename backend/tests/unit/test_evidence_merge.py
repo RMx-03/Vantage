@@ -77,9 +77,19 @@ def test_normalize_title() -> None:
     assert normalize_title("  Apple's  Q4: Beat!! ") == "apple s q4 beat"
 
 
-def test_one_snapshot_is_returned_unchanged() -> None:
-    snap = _snap("alpaca", [_item("alpaca", "A")])
-    assert merge_news([snap], symbol="AAPL", limit=10) is snap
+def test_one_snapshot_keeps_its_header_and_is_capped() -> None:
+    items = _hourly("alpaca", 15, T0)
+    snap = _snap(
+        "alpaca",
+        items,
+        quality=ComponentQuality.PARTIAL,
+        error_code="SOME_CODE",
+        coverage_start=T0 - timedelta(days=7),
+        coverage_end=T0 + timedelta(days=1),
+    )
+    merged = merge_news([snap], symbol="AAPL", limit=10)
+    assert len(merged.items) == 10
+    assert merged.model_dump(exclude={"items"}) == snap.model_dump(exclude={"items"})
 
 
 def test_same_canonical_url_merges_and_unions_providers() -> None:
@@ -287,3 +297,105 @@ def test_cap_fills_from_the_other_provider_when_one_runs_short() -> None:
     full = _snap("finnhub", _hourly("finnhub", 5, T0))
     merged = merge_news([short, full], symbol="AAPL", limit=4)
     assert [i.provider for i in merged.items] == ["finnhub"] * 3 + ["alpaca"]
+
+
+def _day(provider: str, count: int, day: datetime, prefix: str = "") -> list[NewsItem]:
+    return [
+        _item(
+            provider,
+            f"{prefix}{provider} {day:%m-%d} {n}",
+            event_time=day + timedelta(minutes=n),
+        )
+        for n in range(count)
+    ]
+
+
+def test_a_busy_last_day_leaves_slots_for_earlier_days() -> None:
+    # Production: MSFT's 10 kept items all came from 2026-11-27 in a 7-day window.
+    busy = _day("finnhub", 12, T0)
+    earlier = _day("finnhub", 3, T0 - timedelta(days=1)) + _day(
+        "finnhub", 2, T0 - timedelta(days=3)
+    )
+    merged = merge_news([_snap("finnhub", busy + earlier)], symbol="AAPL", limit=10)
+
+    days = [i.event_time.date() for i in merged.items if i.event_time]
+    assert days.count(T0.date()) == 5
+    assert days.count((T0 - timedelta(days=1)).date()) == 3
+    assert days.count((T0 - timedelta(days=3)).date()) == 2
+    assert days == sorted(days, reverse=True)
+
+
+def test_days_are_new_york_dates() -> None:
+    # 03:00 UTC on the 14th is still the 13th in New York: one day, not two.
+    late = _item("a", "late", event_time=datetime(2026, 11, 14, 3, 0, tzinfo=UTC))
+    same_day = _day("a", 3, T0)
+    other_day = _day("a", 1, T0 - timedelta(days=2))
+    merged = merge_news(
+        [_snap("a", [late, *same_day, *other_day])], symbol="AAPL", limit=2
+    )
+    assert [i.title for i in merged.items] == ["late", other_day[0].title]
+
+
+def test_company_specific_items_take_slots_first() -> None:
+    generic = _day("finnhub", 10, T0, prefix="Sector update ")
+    company = [
+        _item(
+            "alpaca",
+            f"Apple files report {n}",
+            event_time=T0 - timedelta(days=2, hours=n),
+            tagged=["AAPL"],
+        )
+        for n in range(3)
+    ]
+    merged = merge_news(
+        [_snap("alpaca", company), _snap("finnhub", generic)],
+        symbol="AAPL",
+        limit=10,
+        company_name="Apple Inc.",
+    )
+
+    kept = {i.evidence_id for i in merged.items}
+    assert {i.evidence_id for i in company} <= kept
+    assert len(merged.items) == 10
+    flags = {
+        i.evidence_id: i.details.company_specific for i in merged.items if i.details
+    }
+    assert sum(flags.values()) == 3
+
+
+def test_company_name_counts_without_the_ticker() -> None:
+    named = _item(
+        "finnhub", "Microsoft expands data centers", event_time=T0, tagged=["MSFT"]
+    )
+    other = _item("finnhub", "Chip stocks rise", event_time=T0, tagged=["MSFT"])
+    merged = merge_news(
+        [_snap("finnhub", [named, other])],
+        symbol="MSFT",
+        limit=10,
+        company_name="MICROSOFT CORP",
+    )
+    flags = {i.title: i.details.company_specific for i in merged.items if i.details}
+    assert flags == {"Microsoft expands data centers": True, "Chip stocks rise": False}
+
+
+def test_more_company_items_than_slots_still_take_provider_turns() -> None:
+    def company(provider: str, hours: int) -> list[NewsItem]:
+        return [
+            _item(
+                provider,
+                f"AAPL {provider} {n}",
+                event_time=T0 - timedelta(hours=hours + n),
+                tagged=["AAPL"],
+            )
+            for n in range(4)
+        ]
+
+    merged = merge_news(
+        [
+            _snap("alpaca", company("alpaca", 48)),
+            _snap("finnhub", company("finnhub", 0)),
+        ],
+        symbol="AAPL",
+        limit=4,
+    )
+    assert sorted(i.provider for i in merged.items) == ["alpaca"] * 2 + ["finnhub"] * 2
