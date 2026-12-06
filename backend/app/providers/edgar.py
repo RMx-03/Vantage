@@ -46,11 +46,16 @@ REVENUE_CONCEPTS = (
     "RevenueFromContractWithCustomerExcludingAssessedTax",
     "SalesRevenueNet",
     "RevenueFromContractWithCustomerIncludingAssessedTax",
+    # Banks' net revenue; MS, GS and WFC stopped tagging Revenues years ago.
+    "RevenuesNetOfInterestExpense",
 )
 NET_INCOME_CONCEPT = "NetIncomeLoss"
 ANNUAL_FORMS = ("10-K", "10-K/A")
 ANNUAL_MIN_DAYS = 350
 ANNUAL_MAX_DAYS = 380
+# A 10-K period end is about 15 months old just before the next one is due; 18 months
+# leaves room for late filers, so anything older means a year of filings is missing.
+FUNDAMENTALS_STALE_AFTER_DAYS = 548
 _FACT_KEYS = ("start", "end", "val", "form", "fp", "filed")
 
 ERROR_CODE = "FILINGS_PROVIDER_FAILED"
@@ -300,16 +305,21 @@ class EdgarProvider:
         complete = (
             selected["prior_revenue"] is not None and selected["net_income"] is not None
         )
+        age_days = ((filed_by or valid_for) - selected["period_end"]).days
+        if age_days > FUNDAMENTALS_STALE_AFTER_DAYS:
+            quality = ComponentQuality.STALE
+        else:
+            quality = ComponentQuality.FRESH if complete else ComponentQuality.PARTIAL
         return FundamentalsSnapshot(
             **base,
-            quality=ComponentQuality.FRESH if complete else ComponentQuality.PARTIAL,
+            quality=quality,
             **selected,
         )
 
     def _company_facts(
         self, cik: int, valid_for: date, retrieved_at: datetime, deadline: float
     ) -> dict[str, list[dict[str, Any]]] | None:
-        key = f"companyfacts:{cik}"
+        key = f"companyfacts:v2:{cik}"  # v2: adds RevenuesNetOfInterestExpense
         cached = self._cache_get(key, valid_for)
         if isinstance(cached, dict):
             return cached

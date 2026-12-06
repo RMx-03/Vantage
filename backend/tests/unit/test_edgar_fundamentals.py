@@ -15,6 +15,7 @@ from app.domain.errors import VantageError
 from app.domain.research import ComponentQuality
 from app.providers.cache import InMemoryProviderCache
 from app.providers.edgar import (
+    FUNDAMENTALS_STALE_AFTER_DAYS,
     NET_INCOME_CONCEPT,
     REVENUE_CONCEPTS,
     EdgarProvider,
@@ -94,8 +95,10 @@ def test_concepts_are_recorded_in_code() -> None:
         "RevenueFromContractWithCustomerExcludingAssessedTax",
         "SalesRevenueNet",
         "RevenueFromContractWithCustomerIncludingAssessedTax",
+        "RevenuesNetOfInterestExpense",
     )
     assert NET_INCOME_CONCEPT == "NetIncomeLoss"
+    assert FUNDAMENTALS_STALE_AFTER_DAYS == 548
 
 
 @respx.mock
@@ -291,7 +294,7 @@ def test_second_call_uses_the_cache_and_payload_is_reduced() -> None:
     assert tickers.call_count == 1
     assert facts.call_count == 1
     assert first.model_dump() == second.model_dump()
-    entry = cache.get("edgar", "companyfacts:320193", date(2026, 11, 13))
+    entry = cache.get("edgar", "companyfacts:v2:320193", date(2026, 11, 13))
     assert entry is not None
     payload = entry.payload
     assert set(payload) == {RCC, "SalesRevenueNet", NET_INCOME_CONCEPT}
@@ -475,3 +478,112 @@ def test_no_cutoff_keeps_the_latest_annual() -> None:
     snapshot = fetch(make_provider())
 
     assert snapshot.period_end == date(2026, 9, 26)
+
+
+def _bank_facts() -> dict[str, Any]:
+    # Shaped like Morgan Stanley's companyfacts (CIK 895421, checked 2026-12-06):
+    # Revenues stops at FY2014; net revenue continues as RevenuesNetOfInterestExpense.
+    return doc(
+        Revenues=[
+            fact("2013-01-01", "2013-12-31", 32.4, filed="2014-02-25"),
+            fact("2014-01-01", "2014-12-31", 34.3, filed="2015-03-02"),
+        ],
+        RevenuesNetOfInterestExpense=[
+            fact("2024-01-01", "2024-12-31", 61.8, filed="2025-02-21"),
+            fact("2025-01-01", "2025-12-31", 70.6, filed="2026-02-19"),
+        ],
+        NetIncomeLoss=[
+            fact("2014-01-01", "2014-12-31", 3.5, filed="2015-03-02"),
+            fact("2025-01-01", "2025-12-31", 16.9, filed="2026-02-19"),
+        ],
+    )
+
+
+RUN_CUTOFF = datetime(2026, 11, 27, 21, 0, tzinfo=UTC)
+
+
+@respx.mock
+def test_bank_net_revenue_concept_selects_the_current_year() -> None:
+    mock_tickers()
+    mock_facts(_bank_facts())
+
+    snapshot = make_provider().fetch_fundamentals("aapl", RETRIEVED, cutoff=RUN_CUTOFF)
+
+    assert snapshot.revenue_concept == "RevenuesNetOfInterestExpense"
+    assert snapshot.period_end == date(2025, 12, 31)
+    assert snapshot.revenue == 70.6
+    assert snapshot.prior_revenue == 61.8
+    assert snapshot.net_income == 16.9
+    assert snapshot.quality is ComponentQuality.FRESH
+
+
+@respx.mock
+def test_only_an_old_period_is_stale_and_keeps_its_values() -> None:
+    mock_tickers()
+    body = _bank_facts()
+    del body["facts"]["us-gaap"]["RevenuesNetOfInterestExpense"]
+    mock_facts(body)
+
+    snapshot = make_provider().fetch_fundamentals("aapl", RETRIEVED, cutoff=RUN_CUTOFF)
+
+    assert snapshot.period_end == date(2014, 12, 31)
+    assert snapshot.quality is ComponentQuality.STALE
+    assert snapshot.revenue == 34.3
+    assert snapshot.prior_revenue == 32.4
+    assert snapshot.net_income == 3.5
+
+
+@pytest.mark.parametrize(
+    ("cutoff_day", "quality"),
+    [
+        # Period end 2025-05-31; day 548 after it is 2026-11-30.
+        (date(2026, 11, 30), ComponentQuality.FRESH),
+        (date(2026, 12, 1), ComponentQuality.STALE),
+    ],
+)
+def test_staleness_starts_the_day_after_the_threshold(
+    cutoff_day: date, quality: ComponentQuality
+) -> None:
+    with respx.mock:
+        mock_tickers()
+        mock_facts(
+            doc(
+                Revenues=[
+                    fact("2023-06-01", "2024-05-31", 9.0, filed="2024-07-30"),
+                    fact("2024-06-01", "2025-05-31", 10.0, filed="2025-07-30"),
+                ],
+                NetIncomeLoss=[
+                    fact("2024-06-01", "2025-05-31", 1.0, filed="2025-07-30")
+                ],
+            )
+        )
+        cutoff = datetime.combine(cutoff_day, datetime.min.time(), UTC).replace(hour=21)
+
+        snapshot = make_provider().fetch_fundamentals("aapl", RETRIEVED, cutoff=cutoff)
+
+    assert snapshot.quality is quality
+
+
+@respx.mock
+def test_stale_and_partial_reads_stale() -> None:
+    mock_tickers()
+    mock_facts(
+        doc(Revenues=[fact("2014-01-01", "2014-12-31", 34.3, filed="2015-03-02")])
+    )
+
+    snapshot = make_provider().fetch_fundamentals("aapl", RETRIEVED, cutoff=RUN_CUTOFF)
+
+    assert snapshot.prior_revenue is None
+    assert snapshot.quality is ComponentQuality.STALE
+
+
+@respx.mock
+def test_without_a_cutoff_age_is_measured_from_the_retrieval_date() -> None:
+    mock_tickers()
+    mock_facts(
+        doc(Revenues=[fact("2014-01-01", "2014-12-31", 34.3, filed="2015-03-02")])
+    )
+
+    snapshot = fetch(make_provider())
+
+    assert snapshot.quality is ComponentQuality.STALE

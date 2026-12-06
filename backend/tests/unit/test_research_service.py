@@ -439,8 +439,8 @@ def test_full_run_saves_v3_outputs_and_company_attribution() -> None:
     llm = _StubLLM()
     service, repo = _run_set(_full_set(news=(_StubNews("alpaca"),), llm=llm))
 
-    assert service.versions.metrics == "eod-metrics-v3"
-    assert service.versions.policy == "research-policy-v2"
+    assert service.versions.metrics == "eod-metrics-v4"
+    assert service.versions.policy == "research-policy-v3"
     assert service.versions.response_schema == "research-run-response-v3"
     assert service.versions.workflow == "eod-research-v1"
     assert PROMPT_VERSION == "research-interpretation-v3"

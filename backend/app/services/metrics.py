@@ -16,7 +16,7 @@ from app.domain.research import (
 from app.services.quality import worse_component_quality
 from app.services.run_inputs import RunInputs
 
-METRICS_VERSION: Literal["eod-metrics-v3"] = "eod-metrics-v3"
+METRICS_VERSION: Literal["eod-metrics-v4"] = "eod-metrics-v4"
 
 MetricUnit = Literal["ratio", "percent", "usd", "count", "sessions", "index"]
 
@@ -275,8 +275,9 @@ def calculate_metrics(
         else None
     )
     period_end = _midnight_utc(fundamentals.period_end if fundamentals else None)
+    stale = fundamentals is not None and fundamentals.quality == ComponentQuality.STALE
     for key in ("revenue_growth_fy_yoy", "net_margin_fy"):
-        present(key, ComponentQuality.FRESH)
+        present(key, ComponentQuality.STALE if stale else ComponentQuality.FRESH)
         if period_end is not None:
             as_ofs[key] = period_end
 
