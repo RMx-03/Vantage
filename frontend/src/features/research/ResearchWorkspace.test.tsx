@@ -866,6 +866,35 @@ describe('ResearchWorkspace report modes flag', () => {
     expect(screen.queryByText('Historical run result')).not.toBeInTheDocument();
   });
 
+  it('never renders the hero while a run opened by id loads', async () => {
+    vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
+    const pending = deferred<typeof msReviewRunV3>();
+    vi.mocked(api.getResearchRun).mockReturnValue(pending.promise);
+    openRun();
+    expect(screen.queryByText('Agentic Quant Terminal')).not.toBeInTheDocument();
+    expect(await screen.findByLabelText('US equity symbol')).toBeInTheDocument();
+    expect(screen.getByText('Loading research run...')).toBeInTheDocument();
+    expect(screen.queryByText('Agentic Quant Terminal')).not.toBeInTheDocument();
+
+    await act(async () => pending.resolve(msReviewRunV3));
+    expect(await screen.findByRole('region', { name: 'Metrics' })).toBeInTheDocument();
+    expect(screen.queryByText('Agentic Quant Terminal')).not.toBeInTheDocument();
+  });
+
+  it('shows a load failure inside the flagged workspace and retries it', async () => {
+    vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
+    vi.mocked(api.getResearchRun).mockRejectedValue(new Error('connection reset'));
+    openRun();
+    expect(await screen.findByText('Failed to load research run.')).toBeInTheDocument();
+    expect(screen.getByText('connection reset')).toBeInTheDocument();
+    expect(screen.getByLabelText('US equity symbol')).toBeInTheDocument();
+    expect(screen.queryByText('Agentic Quant Terminal')).not.toBeInTheDocument();
+
+    vi.mocked(api.getResearchRun).mockResolvedValue(msReviewRunV3);
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('region', { name: 'Metrics' })).toBeInTheDocument();
+  });
+
   it('keeps the running panel for a running run while the flag is on', async () => {
     vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
     vi.mocked(api.getResearchRun).mockResolvedValue(msRunning);
