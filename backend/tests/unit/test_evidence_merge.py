@@ -399,3 +399,37 @@ def test_more_company_items_than_slots_still_take_provider_turns() -> None:
         limit=4,
     )
     assert sorted(i.provider for i in merged.items) == ["alpaca"] * 2 + ["finnhub"] * 2
+
+
+def test_a_busy_day_of_company_news_leaves_slots_for_earlier_days() -> None:
+    # Production 2026-12-06: MS and MSFT kept 10 company items, all from Dec 3-4.
+    def company(provider: str, count: int, day: datetime) -> list[NewsItem]:
+        return [
+            _item(
+                provider,
+                f"AAPL {provider} {day:%m-%d} {n}",
+                event_time=day + timedelta(minutes=n),
+                tagged=["AAPL"],
+            )
+            for n in range(count)
+        ]
+
+    busy = company("finnhub", 8, T0) + company("alpaca", 8, T0)
+    earlier = company("alpaca", 2, T0 - timedelta(days=2)) + company(
+        "finnhub", 2, T0 - timedelta(days=4)
+    )
+    merged = merge_news(
+        [
+            _snap("alpaca", busy[8:] + earlier[:2]),
+            _snap("finnhub", busy[:8] + earlier[2:]),
+        ],
+        symbol="AAPL",
+        limit=10,
+    )
+
+    days = [i.event_time.date() for i in merged.items if i.event_time]
+    assert days.count((T0 - timedelta(days=2)).date()) == 2
+    assert days.count((T0 - timedelta(days=4)).date()) == 2
+    busiest = [i.provider for i in merged.items if i.event_time.date() == T0.date()]
+    assert sorted(busiest) == ["alpaca"] * 3 + ["finnhub"] * 3
+    assert days == sorted(days, reverse=True)

@@ -168,11 +168,11 @@ def _day_turns(items: list[NewsItem]) -> list[NewsItem]:
 def _select(
     items: list[NewsItem], *, limit: int, symbol: str, company_name: str | None
 ) -> list[NewsItem]:
-    """Company-specific items first, then the rest spread across days; newest first."""
+    """Company-specific items first, then the rest; each group spread across days."""
     flagged = [_with_company_flag(i, symbol, company_name) for i in items]
     company = [i for i in flagged if i.details and i.details.company_specific]
     generic = [i for i in flagged if not (i.details and i.details.company_specific)]
-    picked = (_provider_turns(company) + _day_turns(generic))[: max(limit, 0)]
+    picked = (_day_turns(company) + _day_turns(generic))[: max(limit, 0)]
     return sorted(picked, key=_newest_first)
 
 
