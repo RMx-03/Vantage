@@ -10,7 +10,7 @@ const strings = (value: unknown): string[] =>
 
 /**
  * The component's own copy carries no advice language. Text that came from the API
- * (news titles, labels, summaries) is removed first: a headline may say "buy", the UI may not.
+ * (news titles, labels, summaries) is removed first: a headline may use such words, the UI may not.
  */
 export function expectResearchOnlyCopy(container: HTMLElement, run: ResearchRun) {
   let text = container.textContent ?? '';
