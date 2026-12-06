@@ -19,6 +19,9 @@ import SymbolSearchForm from './SymbolSearchForm';
 import ResearchStatusStrip from './ResearchStatusStrip';
 import { recentSymbols } from './runChrome';
 import { Drawer } from '../../components/ui';
+import { reportModesEnabled } from '../../lib/flags';
+import WorkspaceBar from './report/WorkspaceBar';
+import ResearchReport from './report/ResearchReport';
 
 const SYMBOL_PATTERN = /^[A-Z][A-Z0-9.]{0,9}$/;
 
@@ -170,6 +173,46 @@ function OwnerWorkspace({
     navigate('/auth');
   };
 
+  if (reportModesEnabled() && selectedRun) {
+    return (
+      <div className="w-full px-6 flex flex-col gap-3">
+        <WorkspaceBar
+          value={symbolInput}
+          onChange={setSymbolInput}
+          onSubmit={handleSubmit}
+          recent={recent}
+          onPickRecent={setSymbolInput}
+          submitting={mutation.isPending}
+          valid={isValidSymbol}
+          onViewHistory={() => setShowHistory(!showHistory)}
+        />
+        {mutation.isPending && (
+          <p role="status" className="text-outline text-xs font-label uppercase tracking-[0.2em] animate-pulse">
+            Running research analysis for {mutation.variables}...
+          </p>
+        )}
+        {mutation.isError && (
+          <ResearchError
+            error={mutation.error}
+            onRetry={handleRetry}
+            onReauth={handleSignOutAndAuth}
+            retrying={mutation.isPending}
+          />
+        )}
+        <ResearchReport
+          key={selectedRun.run_id}
+          run={selectedRun}
+          history={allRuns}
+          historical={isHistorical}
+          exhausted={isPollingExhausted(selectedRun, routeUpdateCount)}
+          onCheckAgain={() => void refetchRouteRun()}
+        />
+        <Drawer open={showHistory} onClose={() => setShowHistory(false)} title="Research History">
+          <ResearchHistory onNavigate={() => setShowHistory(false)} />
+        </Drawer>
+      </div>
+    );
+  }
 
   return (
     <div className="w-full max-w-5xl mx-auto px-6 flex flex-col gap-12">
