@@ -1,0 +1,234 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError, getPriceWindow } from '../../../api/researchRuns';
+import { msReviewRunV3 } from '../../../test/fixtures';
+import { priceWindowFixture } from '../../../test/priceBars';
+import type { PriceWindow, ResearchRun } from '../../../types/research';
+import { evidenceFacts } from './evidence';
+import PriceWindowPanel from './PriceWindowPanel';
+
+vi.mock('../../../api/researchRuns', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../api/researchRuns')>()),
+  getPriceWindow: vi.fn(),
+}));
+const fetchWindow = vi.mocked(getPriceWindow);
+
+const renderPanel = (run: ResearchRun = msReviewRunV3, onSelectEvidence = vi.fn()) => {
+  const client = new QueryClient();
+  return render(
+    <QueryClientProvider client={client}>
+      <PriceWindowPanel run={run} selectedEvidence={null} onSelectEvidence={onSelectEvidence} />
+    </QueryClientProvider>,
+  );
+};
+
+const loaded = async () => {
+  await screen.findByRole('group', { name: 'Chart mode' });
+  return screen.getByRole('region', { name: /Price/ });
+};
+
+/** The visually hidden data table's cells for one column, by header text. */
+const column = (region: HTMLElement, header: string) => {
+  const table = within(region).getByRole('table');
+  const headers = within(table).getAllByRole('columnheader').map((h) => h.textContent);
+  const i = headers.indexOf(header);
+  expect(i).toBeGreaterThanOrEqual(0);
+  return within(table)
+    .getAllByRole('row')
+    .slice(1)
+    .map((r) => r.querySelectorAll('td')[i].textContent);
+};
+
+beforeEach(() => {
+  fetchWindow.mockReset();
+  fetchWindow.mockResolvedValue(priceWindowFixture);
+});
+
+describe('PriceWindowPanel', () => {
+  it('rebases every series to 0% at the first session in Relative mode', async () => {
+    renderPanel();
+    const region = await loaded();
+    expect(within(region).getByRole('button', { name: 'Relative' })).toHaveAttribute('aria-pressed', 'true');
+    for (const header of ['MS vs first session', 'SPY vs first session', 'XLF vs first session']) {
+      const cells = column(region, header);
+      expect(cells).toHaveLength(21);
+      expect(cells[0]).toBe('0.00%');
+    }
+    // 170.88 / 188.85 − 1
+    expect(column(region, 'MS vs first session')[20]).toBe('−9.52%');
+    expect(fetchWindow).toHaveBeenCalledWith(msReviewRunV3.run_id);
+  });
+
+  it('draws the max-drawdown segment in Price mode, matching the run’s max_drawdown_20', async () => {
+    renderPanel();
+    const region = await loaded();
+    expect(region.querySelector('[data-series="max-drawdown"]')).toBeNull();
+    await userEvent.click(within(region).getByRole('button', { name: 'Price' }));
+    expect(within(region).getByRole('button', { name: 'Price' })).toHaveAttribute('aria-pressed', 'true');
+
+    const segment = region.querySelector('[data-series="max-drawdown"]');
+    expect(segment).not.toBeNull();
+    const drawn = Number(segment!.getAttribute('data-value'));
+    const metric = msReviewRunV3.metrics.find((m) => m.key === 'max_drawdown_20')!.value!;
+    expect(Math.abs(drawn * 100 - metric * 100)).toBeLessThan(0.01);
+    // Peak Nov 4, trough Nov 20, labelled in words as well as drawn.
+    expect(segment!.getAttribute('data-from')).toBe('2026-11-04');
+    expect(segment!.getAttribute('data-to')).toBe('2026-11-20');
+    expect(within(region).getAllByText(/Max drawdown −14\.59%/).length).toBeGreaterThan(0);
+  });
+
+  it('leaves a gap where a context close is missing, never a bridge', async () => {
+    const closes = [...priceWindowFixture.market!.closes];
+    closes[10] = null;
+    fetchWindow.mockResolvedValue({ ...priceWindowFixture, market: { symbol: 'SPY', closes } });
+    renderPanel();
+    const region = await loaded();
+    const spy = region.querySelector('path[data-series="SPY"]')!.getAttribute('d')!;
+    expect(spy.match(/M/g)).toHaveLength(2);
+    expect(region.querySelector('path[data-series="MS"]')!.getAttribute('d')!.match(/M/g)).toHaveLength(1);
+    expect(column(region, 'SPY vs first session')[10]).toBe('Unavailable');
+  });
+
+  it('groups evidence markers by session and type, with the count', async () => {
+    renderPanel();
+    const region = await loaded();
+    // Five items on Nov 27 plus five on Thanksgiving (Nov 26), which maps to the next session.
+    const news = within(region).getByRole('button', { name: '10 News items on Nov 27' });
+    expect(news).toHaveTextContent('10');
+    expect(within(region).queryByRole('button', { name: /on Nov 26/ })).toBeNull();
+    expect(within(region).getByRole('button', { name: '1 SEC filing on Nov 20' })).toBeInTheDocument();
+    expect(within(region).getByRole('button', { name: '1 Insider filing on Nov 20' })).toBeInTheDocument();
+    // Items before the window (Sep 17 and Sep 24) get no marker.
+    expect(within(region).getAllByRole('button', { name: /Insider filing/ })).toHaveLength(3);
+  });
+
+  it('selects a marker’s first item with its facts on click and on Enter', async () => {
+    const onSelectEvidence = vi.fn();
+    renderPanel(msReviewRunV3, onSelectEvidence);
+    const region = await loaded();
+    const marker = within(region).getByRole('button', { name: '1 SEC filing on Nov 20' });
+    await userEvent.click(marker);
+    const first = msReviewRunV3.sources.find(
+      (s) => s.source_type === 'filing' && s.event_time?.startsWith('2026-11-20'),
+    )!;
+    expect(onSelectEvidence).toHaveBeenCalledWith(first.evidence_id, evidenceFacts(msReviewRunV3, first));
+
+    const news = within(region).getByRole('button', { name: '10 News items on Nov 27' });
+    news.focus();
+    await userEvent.keyboard('{Enter}');
+    const firstNews = msReviewRunV3.sources.find((s) => s.source_type === 'news')!;
+    expect(onSelectEvidence).toHaveBeenLastCalledWith(
+      firstNews.evidence_id,
+      evidenceFacts(msReviewRunV3, firstNews),
+    );
+  });
+
+  it('spans the news-coverage band from news_coverage_start to news_coverage_end', async () => {
+    renderPanel();
+    const region = await loaded();
+    const band = region.querySelector('[data-band="news-coverage"]')!;
+    expect(band.getAttribute('data-from')).toBe('2026-11-20');
+    expect(band.getAttribute('data-to')).toBe('2026-11-27');
+    expect(within(region).getByText('News coverage Nov 20 – Nov 27')).toBeInTheDocument();
+  });
+
+  it('shows no band when the run has no news coverage window', async () => {
+    renderPanel({
+      ...msReviewRunV3,
+      snapshot: { ...msReviewRunV3.snapshot!, news_coverage_start: null, news_coverage_end: null },
+    });
+    const region = await loaded();
+    expect(region.querySelector('[data-band="news-coverage"]')).toBeNull();
+  });
+
+  it('shows the insufficient text when fewer than 21 sessions were saved', async () => {
+    const tail = (a: readonly (number | null)[]) => a.slice(-14);
+    fetchWindow.mockResolvedValue({
+      ...priceWindowFixture,
+      sessions: priceWindowFixture.sessions.slice(-14),
+      market: { symbol: 'SPY', closes: tail(priceWindowFixture.market!.closes) },
+      sector: { symbol: 'XLF', closes: tail(priceWindowFixture.sector!.closes) },
+    });
+    renderPanel();
+    const region = await loaded();
+    expect(
+      within(region).getByText('Fewer than 21 daily sessions are available for metric calculation.'),
+    ).toBeInTheDocument();
+    expect(within(region).getByRole('heading', { name: 'Price · 14 sessions' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['PRICE_WINDOW_UNAVAILABLE', 404],
+    ['RUN_NOT_FOUND', 404],
+    ['INTERNAL_ERROR', 500],
+  ])('shows the plain message on %s (%i)', async (code, status) => {
+    fetchWindow.mockRejectedValue(new ApiError(status, { code, message: 'x' }));
+    renderPanel();
+    expect(await screen.findByText('No price data was saved for this run.')).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Chart mode' })).toBeNull();
+  });
+
+  it('does not retry a 404', async () => {
+    fetchWindow.mockRejectedValue(new ApiError(404, { code: 'PRICE_WINDOW_UNAVAILABLE', message: 'x' }));
+    renderPanel();
+    await screen.findByText('No price data was saved for this run.');
+    expect(fetchWindow).toHaveBeenCalledTimes(1);
+  });
+
+  it('makes no request for a run without a snapshot', () => {
+    renderPanel({ ...msReviewRunV3, snapshot: null });
+    expect(screen.getByText('No price data was saved for this run.')).toBeInTheDocument();
+    expect(fetchWindow).not.toHaveBeenCalled();
+  });
+
+  it('reserves its height while loading, so the report does not shift', async () => {
+    let resolve: (w: PriceWindow) => void = () => {};
+    fetchWindow.mockReturnValue(new Promise((r) => (resolve = r)));
+    renderPanel();
+    const body = screen.getByTestId('price-window-body');
+    const reserved = body.className;
+    expect(reserved).toMatch(/\bh-\[\d+px\]/);
+    expect(within(body).getByText('Loading price window…')).toBeInTheDocument();
+    resolve(priceWindowFixture);
+    await loaded();
+    expect(screen.getByTestId('price-window-body').className).toBe(reserved);
+  });
+
+  it('reads each session from the keyboard', async () => {
+    renderPanel();
+    const region = await loaded();
+    const readout = within(region).getByTestId('price-readout');
+    expect(readout).toHaveTextContent('Nov 27');
+    expect(readout).toHaveTextContent('$170.88');
+    const chart = within(region).getByRole('group', { name: /MS price window/ });
+    chart.focus();
+    await userEvent.keyboard('{ArrowLeft}');
+    expect(readout).toHaveTextContent('Nov 25');
+    expect(readout).toHaveTextContent('$167.55');
+    await userEvent.keyboard('{Home}');
+    expect(readout).toHaveTextContent('Oct 29');
+    expect(readout).toHaveTextContent('$188.85');
+    await userEvent.keyboard('{End}');
+    expect(readout).toHaveTextContent('Nov 27');
+  });
+
+  it('labels every series in words and marks partial volume', async () => {
+    const sessions = priceWindowFixture.sessions.map((s, i) => (i === 3 ? { ...s, volume: 0 } : s));
+    fetchWindow.mockResolvedValue({ ...priceWindowFixture, sessions });
+    renderPanel();
+    const region = await loaded();
+    const legend = within(region).getByTestId('price-legend');
+    for (const label of ['MS', 'SPY', 'XLF']) expect(within(legend).getByText(label)).toBeInTheDocument();
+    expect(within(region).getByText('Volume partial: 1 session reports 0')).toBeInTheDocument();
+  });
+
+  it('keeps a missing context series visible as Unavailable', async () => {
+    fetchWindow.mockResolvedValue({ ...priceWindowFixture, sector: null });
+    renderPanel();
+    const region = await loaded();
+    expect(within(within(region).getByTestId('price-legend')).getByText('Sector Unavailable')).toBeInTheDocument();
+    await waitFor(() => expect(region.querySelector('path[data-series="MS"]')).not.toBeNull());
+  });
+});
