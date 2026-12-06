@@ -1,5 +1,6 @@
 import type { DataQuality, ProviderRole, ResearchRun } from '../../../types/research';
 import { CopyButton, QualityDot, SignedValue, StatusChip } from '../../../components/ui';
+import { qualityWord } from '../qualityStyles';
 import { formatUtcDate } from '../dateFormatters';
 import { isDirectionalMetric } from '../metricGroups';
 import { formatMetricValue } from './formatMetric';
@@ -58,6 +59,11 @@ function QualityGroup({ run, quality }: { run: ResearchRun; quality: DataQuality
             <span key={key} className="inline-flex items-center gap-1 font-label text-[10px] text-on-surface-variant">
               <QualityDot quality={state} label={`${name} (${who})`} />
               <span aria-hidden="true">{name}</span>
+              {qualityWord(state) && (
+                <span aria-hidden="true" className="text-outline">
+                  {qualityWord(state)}
+                </span>
+              )}
             </span>
           );
         })}

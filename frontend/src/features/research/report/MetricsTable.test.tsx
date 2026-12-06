@@ -162,4 +162,16 @@ describe('MetricsTable', () => {
     renderTable(msFailed);
     expect(screen.getByText('No quantitative metrics computed for this run.')).toBeInTheDocument();
   });
+
+  it('writes a non-fresh quality state beside its dot and leaves fresh rows to the dot alone', () => {
+    const run = {
+      ...msReviewRunV3,
+      metrics: msReviewRunV3.metrics.map((m) =>
+        m.key === 'return_1_session' ? { ...m, quality: 'stale' } : m.key === 'return_5_sessions' ? { ...m, quality: 'fresh' } : m,
+      ),
+    } as ResearchRun;
+    renderTable(run);
+    expect(within(rowOf('1-session return')).getByText('stale')).toBeInTheDocument();
+    expect(within(rowOf('5-session return')).queryByText('fresh')).not.toBeInTheDocument();
+  });
 });

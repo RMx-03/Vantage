@@ -20,3 +20,8 @@ export function qualityBadgeClass(status: string): string {
       return 'border-dashed border-outline-variant bg-surface-container text-outline';
   }
 }
+
+/** The state in words when it is not the healthy default, so colour never carries it alone. */
+export function qualityWord(status: string): string | null {
+  return ['sufficient', 'fresh', 'healthy'].includes(status) ? null : status.replace(/_/g, ' ');
+}

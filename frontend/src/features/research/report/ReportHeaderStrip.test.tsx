@@ -113,4 +113,17 @@ describe('ReportHeaderStrip', () => {
     expect(screen.getByText('running')).toBeInTheDocument();
     expect(screen.queryByTitle('20-session return')).not.toBeInTheDocument();
   });
+
+  it('writes a non-healthy role state next to its dot, and nothing for a healthy one', () => {
+    const run = {
+      ...msReviewRunV3,
+      data_quality: { ...msReviewRunV3.data_quality!, prices: 'fresh', news: 'stale', filings: 'not_configured' },
+    } as ResearchRun;
+    renderStrip(run);
+    const group = screen.getByRole('group', { name: 'Data quality' });
+    expect(within(group).getByText('stale')).toBeInTheDocument();
+    expect(within(group).getByText('not configured')).toBeInTheDocument();
+    expect(within(group).queryByText('fresh')).not.toBeInTheDocument();
+    expect(within(group).queryByText('healthy')).not.toBeInTheDocument();
+  });
 });

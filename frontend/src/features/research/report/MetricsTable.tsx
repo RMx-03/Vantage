@@ -1,5 +1,6 @@
 import type { Reason, ReasonSeverity, ResearchMetric, ResearchRun } from '../../../types/research';
 import { QualityDot, SignedValue } from '../../../components/ui';
+import { qualityWord } from '../qualityStyles';
 import { formatUtcDate } from '../dateFormatters';
 import { METRIC_GROUP_ORDER, isDirectionalMetric, metricGroupOf, type MetricGroup } from '../metricGroups';
 import { formatMetricValue } from './formatMetric';
@@ -204,7 +205,14 @@ export default function MetricsTable({
                     <td className="px-1.5 text-right font-label text-[10px] text-outline whitespace-nowrap">{win}</td>
                   )}
                   <td className="px-1.5">
-                    <QualityDot quality={m?.quality ?? 'not_configured'} label="Quality" />
+                    <span className="inline-flex items-center gap-1">
+                      <QualityDot quality={m?.quality ?? 'not_configured'} label="Quality" />
+                      {qualityWord(m?.quality ?? 'not_configured') && (
+                        <span aria-hidden="true" className="font-label text-[10px] text-outline">
+                          {qualityWord(m?.quality ?? 'not_configured')}
+                        </span>
+                      )}
+                    </span>
                   </td>
                   {showDelta && (
                     <td className="px-1.5 text-right font-label text-[10px] text-on-surface-variant tabular-nums whitespace-nowrap">
