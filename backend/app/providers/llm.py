@@ -27,7 +27,7 @@ from app.providers.contracts import InterpretationProvider
 # erase its own execution from the record.
 PROVIDER_ABSTENTION_REASONS = frozenset({"MODEL_UNAVAILABLE", "MODEL_OUTPUT_INVALID"})
 _NUMERIC_CLAIM = re.compile(
-    r"\d|\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|"
+    r"\d|\b(?:zero|(?<!\bno\s)one(?!\s+(?:of|another)\b)|two|three|four|five|six|seven|eight|nine|ten|eleven|"
     r"twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|"
     r"twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|"
     r"million|billion|trillion)\b"
@@ -40,6 +40,18 @@ _NUMERIC_CLAIM = re.compile(
     r"|\b(?:half|quarter|third|fourth)\s+of\b",
     re.IGNORECASE,
 )
+# Analyst views may be mentioned, never given a direction: that echoes a rating.
+_ANALYST = re.compile(r"\banalysts?\b", re.IGNORECASE)
+_STANCE = re.compile(
+    r"\b(?:positive|negative|favou?rable|unfavou?rable|bullish|bearish|optimistic|"
+    r"pessimistic|upbeat|downbeat|constructive|cautious|confident|skeptical|"
+    r"sceptical|enthusiastic)\b",
+    re.IGNORECASE,
+)
+_PERFORMER_LABEL = re.compile(
+    r"\b(?:strong|weak|top|best|worst|poor|standout)\s+performers?\b", re.IGNORECASE
+)
+_SENTENCE_END = re.compile(r"[.!?;]")
 _UNSAFE_LANGUAGE = re.compile(
     # Trading instructions and recommendations; do not match shareholder,
     # resellers, buybacks, or historical statements such as "plans on hold".
@@ -73,6 +85,29 @@ _UNSAFE_LANGUAGE = re.compile(
     r"|\b(?:returns?|profits?|gains?)\s+(?:are|is)\s+(?:certain|assured)\b",
     re.IGNORECASE,
 )
+
+
+class ModelOutputRejected(VantageError):
+    """A reply that broke a validation rule; ``detail`` tells the model what to fix."""
+
+    def __init__(self, safe_message: str, detail: str | None = None) -> None:
+        super().__init__(code="MODEL_OUTPUT_INVALID", safe_message=safe_message)
+        self.detail = detail
+
+
+def _wording(found: str) -> str:
+    return f'the rejected wording was "{found}"'
+
+
+def _stance_wording(text: str) -> str | None:
+    label = _PERFORMER_LABEL.search(text)
+    if label:
+        return _wording(label.group(0))
+    for sentence in _SENTENCE_END.split(text):
+        stance = _STANCE.search(sentence)
+        if stance and _ANALYST.search(sentence):
+            return _wording(stance.group(0))
+    return None
 
 
 def _normalize_safety_text(text: str) -> str:
@@ -183,10 +218,17 @@ def validate_interpretation(
         if isinstance(payload, str):
             payload = json.loads(payload)
         result = AIInterpretation.model_validate(payload)
-    except (ValidationError, json.JSONDecodeError, TypeError) as exc:
-        raise VantageError(
-            code="MODEL_OUTPUT_INVALID",
-            safe_message="AI interpretation was unavailable.",
+    except ValidationError as exc:
+        problems = "; ".join(
+            f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}"
+            for error in exc.errors()[:3]
+        )
+        raise ModelOutputRejected(
+            "AI interpretation was unavailable.", problems or None
+        ) from exc
+    except (json.JSONDecodeError, TypeError) as exc:
+        raise ModelOutputRejected(
+            "AI interpretation was unavailable.", "the reply was not one JSON object"
         ) from exc
     if not set(result.evidence_ids) <= allowed_evidence_ids:
         raise VantageError(
@@ -197,17 +239,28 @@ def validate_interpretation(
     normalized_fields = [_normalize_safety_text(text) for text in authored_fields]
     # Check the original as well: NFKC maps some numeric characters (e.g. Roman
     # numerals) into ordinary letters, which would otherwise hide the claim.
-    if any(char.isnumeric() for text in authored_fields for char in text) or any(
-        _NUMERIC_CLAIM.search(text) for text in normalized_fields
-    ):
-        raise VantageError(
-            code="MODEL_OUTPUT_INVALID",
-            safe_message="AI interpretation contained unsupported numeric claims.",
+    numeric = next(
+        (char for text in authored_fields for char in text if char.isnumeric()), None
+    ) or next(
+        (m.group(0) for m in map(_NUMERIC_CLAIM.search, normalized_fields) if m), None
+    )
+    if numeric is not None:
+        raise ModelOutputRejected(
+            "AI interpretation contained unsupported numeric claims.", _wording(numeric)
         )
-    if any(_UNSAFE_LANGUAGE.search(text) for text in normalized_fields):
-        raise VantageError(
-            code="MODEL_OUTPUT_INVALID",
-            safe_message="AI interpretation contained unsupported advisory or predictive language.",
+    unsafe = next(
+        (m for m in map(_UNSAFE_LANGUAGE.search, normalized_fields) if m), None
+    )
+    if unsafe is not None:
+        raise ModelOutputRejected(
+            "AI interpretation contained unsupported advisory or predictive language.",
+            _wording(unsafe.group(0)),
+        )
+    stance = next(filter(None, map(_stance_wording, normalized_fields)), None)
+    if stance is not None:
+        raise ModelOutputRejected(
+            "AI interpretation gave analyst views a direction or labelled the company.",
+            stance,
         )
     if result.abstained:
         consistent = (
@@ -256,6 +309,48 @@ def validate_interpretation(
             }
         )
     return result
+
+
+def _correction_note(rejection: VantageError) -> str:
+    detail = getattr(rejection, "detail", None)
+    problem = f" Problem: {detail}." if detail else ""
+    return (
+        f"Your previous reply was rejected: {rejection.safe_message}{problem} "
+        "Write a new reply that fixes this and follows every rule in the instructions."
+    )
+
+
+def _interpret_with_correction(
+    send: Callable[[str, int], str],
+    *,
+    symbol: str,
+    metrics: list[ResearchMetric],
+    evidence: list[NewsItem],
+    max_retries: int,
+) -> AIInterpretation:
+    """Send once; if validation rejects the reply, send once more with the reason.
+
+    The correction gets no transient retries, so a run stays inside its deadline.
+    """
+    input_data = build_interpretation_input(symbol, metrics, evidence)
+    allowed_evidence_ids = {item.evidence_id for item in evidence}
+    company_specific_ids = _company_specific_ids(evidence)
+    comparisons = comparison_availability(metrics)
+
+    def validate(raw: str) -> AIInterpretation:
+        return validate_interpretation(
+            raw,
+            allowed_evidence_ids,
+            company_specific_ids=company_specific_ids,
+            **comparisons,
+        )
+
+    raw = send(json.dumps(input_data), max_retries)
+    try:
+        return validate(raw)
+    except VantageError as rejection:
+        retry_input = {**input_data, "correction": _correction_note(rejection)}
+        return validate(send(json.dumps(retry_input), 0))
 
 
 def _clean_gemini_schema(schema: Any) -> Any:
@@ -309,10 +404,6 @@ class GeminiInterpretationProvider(InterpretationProvider):
     def interpret(
         self, *, symbol: str, metrics: list[ResearchMetric], evidence: list[NewsItem]
     ) -> AIInterpretation:
-        allowed_evidence_ids = {item.evidence_id for item in evidence}
-        input_data = build_interpretation_input(symbol, metrics, evidence)
-        user_content = json.dumps(input_data)
-
         from google.genai import types
 
         config = types.GenerateContentConfig(
@@ -323,25 +414,29 @@ class GeminiInterpretationProvider(InterpretationProvider):
 
         client = self._get_client()
 
-        response = _request_with_retries(
-            lambda: client.models.generate_content(
-                model=self.model, contents=user_content, config=config
-            ),
-            self.max_retries,
-        )
-        if getattr(response, "candidates", None):
-            finish_reason = getattr(response.candidates[0], "finish_reason", None)
-            reason = getattr(finish_reason, "value", finish_reason)
-            if reason in {"SAFETY", "RECITATION", "BLOCKLIST", "OTHER"}:
-                raise VantageError(
-                    code="MODEL_OUTPUT_INVALID",
-                    safe_message="Model refused or blocked content.",
-                )
-        return validate_interpretation(
-            getattr(response, "text", "") or "",
-            allowed_evidence_ids,
-            company_specific_ids=_company_specific_ids(evidence),
-            **comparison_availability(metrics),
+        def send(user_content: str, retries: int) -> str:
+            response = _request_with_retries(
+                lambda: client.models.generate_content(
+                    model=self.model, contents=user_content, config=config
+                ),
+                retries,
+            )
+            if getattr(response, "candidates", None):
+                finish_reason = getattr(response.candidates[0], "finish_reason", None)
+                reason = getattr(finish_reason, "value", finish_reason)
+                if reason in {"SAFETY", "RECITATION", "BLOCKLIST", "OTHER"}:
+                    raise VantageError(
+                        code="MODEL_OUTPUT_INVALID",
+                        safe_message="Model refused or blocked content.",
+                    )
+            return getattr(response, "text", "") or ""
+
+        return _interpret_with_correction(
+            send,
+            symbol=symbol,
+            metrics=metrics,
+            evidence=evidence,
+            max_retries=self.max_retries,
         )
 
 
@@ -381,15 +476,6 @@ class GroqInterpretationProvider(InterpretationProvider):
     def interpret(
         self, *, symbol: str, metrics: list[ResearchMetric], evidence: list[NewsItem]
     ) -> AIInterpretation:
-        allowed_evidence_ids = {item.evidence_id for item in evidence}
-        input_data = build_interpretation_input(symbol, metrics, evidence)
-        user_content = json.dumps(input_data)
-
-        messages = [
-            {"role": "system", "content": SYSTEM_INSTRUCTION},
-            {"role": "user", "content": user_content},
-        ]
-
         if self.model in self.json_schema_models:
             response_format = {
                 "type": "json_schema",
@@ -404,28 +490,37 @@ class GroqInterpretationProvider(InterpretationProvider):
 
         client = self._get_client()
 
-        completion = _request_with_retries(
-            lambda: client.chat.completions.create(
-                model=self.model, messages=messages, response_format=response_format
-            ),
-            self.max_retries,
-        )
-        choices = getattr(completion, "choices", None)
-        if not choices:
-            raise VantageError(
-                code="MODEL_OUTPUT_INVALID", safe_message="Groq returned no choices."
+        def send(user_content: str, retries: int) -> str:
+            messages = [
+                {"role": "system", "content": SYSTEM_INSTRUCTION},
+                {"role": "user", "content": user_content},
+            ]
+            completion = _request_with_retries(
+                lambda: client.chat.completions.create(
+                    model=self.model, messages=messages, response_format=response_format
+                ),
+                retries,
             )
-        message = getattr(choices[0], "message", None)
-        if getattr(message, "refusal", None):
-            raise VantageError(
-                code="MODEL_OUTPUT_INVALID",
-                safe_message="AI interpretation provider refused the request.",
-            )
-        return validate_interpretation(
-            getattr(message, "content", "") or "",
-            allowed_evidence_ids,
-            company_specific_ids=_company_specific_ids(evidence),
-            **comparison_availability(metrics),
+            choices = getattr(completion, "choices", None)
+            if not choices:
+                raise VantageError(
+                    code="MODEL_OUTPUT_INVALID",
+                    safe_message="Groq returned no choices.",
+                )
+            message = getattr(choices[0], "message", None)
+            if getattr(message, "refusal", None):
+                raise VantageError(
+                    code="MODEL_OUTPUT_INVALID",
+                    safe_message="AI interpretation provider refused the request.",
+                )
+            return getattr(message, "content", "") or ""
+
+        return _interpret_with_correction(
+            send,
+            symbol=symbol,
+            metrics=metrics,
+            evidence=evidence,
+            max_retries=self.max_retries,
         )
 
 
@@ -457,45 +552,49 @@ class OllamaInterpretationProvider(InterpretationProvider):
     def interpret(
         self, *, symbol: str, metrics: list[ResearchMetric], evidence: list[NewsItem]
     ) -> AIInterpretation:
-        allowed_evidence_ids = {item.evidence_id for item in evidence}
-        input_data = build_interpretation_input(symbol, metrics, evidence)
-        user_content = json.dumps(input_data)
-
-        payload = {
-            "model": self.model,
-            "messages": [
-                {"role": "system", "content": SYSTEM_INSTRUCTION},
-                {"role": "user", "content": user_content},
-            ],
-            "format": AIInterpretation.model_json_schema(),
-            "stream": False,
-        }
-
         client = self._get_client()
 
-        def request() -> Any:
-            response = client.post(
-                f"{self.base_url}/api/chat", json=payload, timeout=self.timeout_seconds
-            )
-            if response.status_code in {401, 403}:
+        def send(user_content: str, retries: int) -> str:
+            payload = {
+                "model": self.model,
+                "messages": [
+                    {"role": "system", "content": SYSTEM_INSTRUCTION},
+                    {"role": "user", "content": user_content},
+                ],
+                "format": AIInterpretation.model_json_schema(),
+                "stream": False,
+            }
+
+            def request() -> Any:
+                response = client.post(
+                    f"{self.base_url}/api/chat",
+                    json=payload,
+                    timeout=self.timeout_seconds,
+                )
+                if response.status_code in {401, 403}:
+                    raise VantageError(
+                        code="MODEL_OUTPUT_INVALID",
+                        safe_message="Ollama request was refused or unauthorized.",
+                    )
+                response.raise_for_status()
+                return response
+
+            resp = _request_with_retries(request, retries)
+            try:
+                content = resp.json()["message"]["content"]
+                if not isinstance(content, str):
+                    raise TypeError("content is not text")
+            except (ValueError, TypeError, KeyError) as exc:
                 raise VantageError(
                     code="MODEL_OUTPUT_INVALID",
-                    safe_message="Ollama request was refused or unauthorized.",
-                )
-            response.raise_for_status()
-            return response
+                    safe_message="Failed to parse Ollama response.",
+                ) from exc
+            return content
 
-        resp = _request_with_retries(request, self.max_retries)
-        try:
-            content = resp.json()["message"]["content"]
-        except (ValueError, TypeError, KeyError) as exc:
-            raise VantageError(
-                code="MODEL_OUTPUT_INVALID",
-                safe_message="Failed to parse Ollama response.",
-            ) from exc
-        return validate_interpretation(
-            content,
-            allowed_evidence_ids,
-            company_specific_ids=_company_specific_ids(evidence),
-            **comparison_availability(metrics),
+        return _interpret_with_correction(
+            send,
+            symbol=symbol,
+            metrics=metrics,
+            evidence=evidence,
+            max_retries=self.max_retries,
         )
