@@ -16,7 +16,7 @@ export function readDisplayPreferences(): DisplayPreferences {
       mode: MODES.includes(p.mode as ReportMode) ? (p.mode as ReportMode) : DEFAULTS.mode,
     };
   } catch {
-    return DEFAULTS;
+    return { ...DEFAULTS };
   }
 }
 

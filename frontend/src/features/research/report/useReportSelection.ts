@@ -1,4 +1,5 @@
-import { useReducer } from 'react';
+import { useMemo, useReducer } from 'react';
+import type { SourceType } from '../../../types/research';
 
 export interface ReportSelection {
   reason: string | null;
@@ -10,7 +11,7 @@ export interface ReportSelection {
 
 /** What the reducer needs to know about an evidence item, so it never sees the whole run. */
 export interface EvidenceFacts {
-  sourceType: string;
+  sourceType: SourceType;
   cited: boolean;
   reasonCodes: readonly string[];
 }
@@ -63,12 +64,16 @@ export const resolveTab = (requested: string, available: readonly string[]): str
 
 export function useReportSelection() {
   const [selection, dispatch] = useReducer(reportSelectionReducer, initialSelection);
-  return {
-    selection,
-    selectReason: (code: string) => dispatch({ type: 'selectReason', code }),
-    selectEvidence: (id: string, facts: EvidenceFacts) =>
-      dispatch({ type: 'selectEvidence', id, facts }),
-    setFilter: (filter: string) => dispatch({ type: 'setFilter', filter }),
-    setTab: (tab: string) => dispatch({ type: 'setTab', tab }),
-  };
+  // Stable callbacks, so memoised panels do not re-render on every selection change.
+  const actions = useMemo(
+    () => ({
+      selectReason: (code: string) => dispatch({ type: 'selectReason', code }),
+      selectEvidence: (id: string, facts: EvidenceFacts) =>
+        dispatch({ type: 'selectEvidence', id, facts }),
+      setFilter: (filter: string) => dispatch({ type: 'setFilter', filter }),
+      setTab: (tab: string) => dispatch({ type: 'setTab', tab }),
+    }),
+    [],
+  );
+  return { selection, ...actions };
 }

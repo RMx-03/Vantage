@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { act, renderHook } from '@testing-library/react';
 import {
   initialSelection,
   reportSelectionReducer as reduce,
   resolveTab,
+  useReportSelection,
   type EvidenceFacts,
 } from './useReportSelection';
 
@@ -64,5 +66,17 @@ describe('resolveTab', () => {
 
   it('falls back to the first tab when the layout lacks it (mode B has no Sources)', () => {
     expect(resolveTab('sources', ['ai', 'metrics'])).toBe('ai');
+  });
+});
+
+describe('useReportSelection', () => {
+  it('keeps its action callbacks stable across state changes', () => {
+    const { result } = renderHook(() => useReportSelection());
+    const before = result.current;
+    act(() => before.setTab('sources'));
+    expect(result.current.selection.tab).toBe('sources');
+    for (const k of ['selectReason', 'selectEvidence', 'setFilter', 'setTab'] as const) {
+      expect(result.current[k]).toBe(before[k]);
+    }
   });
 });

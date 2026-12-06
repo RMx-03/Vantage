@@ -26,6 +26,14 @@ describe('displayPreferences', () => {
     expect(() => writeDisplayPreferences({ mode: 'B' })).not.toThrow();
   });
 
+  it('never hands out the shared defaults object', () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    readDisplayPreferences().mode = 'D';
+    expect(readDisplayPreferences()).toEqual(defaults);
+  });
+
   it('returns defaults for an invalid mode or malformed JSON', () => {
     localStorage.setItem('vantage:display', '{"mode":"Z"}');
     expect(readDisplayPreferences()).toEqual(defaults);
