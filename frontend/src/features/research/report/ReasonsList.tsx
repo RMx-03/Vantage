@@ -2,10 +2,12 @@ import type { Reason, ResearchRun } from '../../../types/research';
 import { SeverityBadge } from '../../../components/ui';
 import { formatMetricValue } from './formatMetric';
 
+// border-l-sev-*, not border-sev-*: the generated CSS orders border-sev-* after border-outline*,
+// so it would colour all four sides and hide the card's outline and selected state.
 const RULE: Record<Reason['severity'], string> = {
-  info: 'border-l-2 border-sev-info',
-  warning: 'border-l-2 border-sev-warn',
-  blocking: 'border-l-2 border-sev-block',
+  info: 'border-l-2 border-l-sev-info',
+  warning: 'border-l-2 border-l-sev-warn',
+  blocking: 'border-l-2 border-l-sev-block',
 };
 
 const pct = (x: number) => `${Math.min(100, Math.max(0, x * 100))}%`;

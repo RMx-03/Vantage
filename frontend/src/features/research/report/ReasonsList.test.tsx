@@ -48,7 +48,9 @@ describe('ReasonsList', () => {
   it('shows severity as a badge and a left rule', () => {
     renderList(msReviewRunV3);
     const card = screen.getByText(VOL).closest('li')!;
-    expect(card).toHaveClass('border-l-2', 'border-sev-warn');
+    // border-l-*, not border-*: a border-sev-* colour would also override the card's outline sides.
+    expect(card).toHaveClass('border-l-2', 'border-l-sev-warn');
+    expect(card).not.toHaveClass('border-sev-warn');
     expect(card.querySelector('[data-severity="warning"]')).toHaveTextContent('warning');
   });
 
