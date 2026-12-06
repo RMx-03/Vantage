@@ -117,6 +117,16 @@ describe('MetricsTable', () => {
     expect(title).toContain('Δ prev +0.99pt');
   });
 
+  it('narrow leads each row title with the full label, so truncated look-alikes stay distinct', () => {
+    renderTable(msReviewRunV3, { previous: earlierMs, narrow: true });
+    const spy = rowOf('20-session excess return vs SPY').getAttribute('title')!;
+    const sector = rowOf('20-session excess return vs XLF').getAttribute('title')!;
+    expect(spy).toMatch(/^20-session excess return vs SPY · /);
+    expect(sector).toMatch(/^20-session excess return vs XLF · /);
+    expect(spy).not.toBe(sector);
+    expect(sector).toContain('window 20s');
+  });
+
   it('shows the window column when wide', () => {
     renderTable(msReviewRunV3);
     expect(screen.getByRole('columnheader', { name: 'Win' })).toBeInTheDocument();

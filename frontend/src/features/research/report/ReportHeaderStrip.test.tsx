@@ -49,6 +49,12 @@ describe('ReportHeaderStrip', () => {
     expect(screen.getByTitle('20-session average dollar volume')).not.toHaveTextContent('▲');
   });
 
+  it('names the sector cell by the run’s sector symbol, keeping the full label as its title', () => {
+    renderStrip(msReviewRunV3);
+    expect(screen.getByTitle('20-session excess return vs XLF')).toHaveTextContent(/^vs XLF 20D/);
+    expect(screen.queryByText('vs sector 20D')).not.toBeInTheDocument();
+  });
+
   it('shows Unavailable for a missing value, never zero', () => {
     renderStrip(msInsufficient);
     expect(screen.getByTitle('20-session return')).toHaveTextContent('Unavailable');

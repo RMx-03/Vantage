@@ -45,6 +45,14 @@ describe('ReasonsList', () => {
     expect(card.querySelector('[data-gauge]')).not.toBeNull();
   });
 
+  it('keeps a truncated reason title and code readable on hover', () => {
+    renderList(msReviewRunV3);
+    const button = screen.getByRole('button', { name: /ELEVATED_VOLATILITY/ });
+    const [label, code] = msReviewRunV3.reasons.filter((r) => r.code === 'ELEVATED_VOLATILITY').map((r) => [r.label, r.code])[0];
+    expect(within(button).getByTitle(label)).toHaveTextContent(label);
+    expect(within(button).getByTitle(code)).toHaveTextContent(code);
+  });
+
   it('shows severity as a badge and a left rule', () => {
     renderList(msReviewRunV3);
     const card = screen.getByText(VOL).closest('li')!;

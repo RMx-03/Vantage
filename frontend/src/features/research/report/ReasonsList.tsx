@@ -78,8 +78,12 @@ export default function ReasonsList({
                   className="w-full flex items-center gap-2 text-left"
                 >
                   <SeverityBadge severity={r.severity} />
-                  <span className="text-[13px] font-medium text-on-surface min-w-0 truncate">{r.label}</span>
-                  <span className="ml-auto min-w-0 shrink-[4] truncate font-label text-[9px] text-outline">{r.code}</span>
+                  <span title={r.label} className="text-[13px] font-medium text-on-surface min-w-0 truncate">
+                    {r.label}
+                  </span>
+                  <span title={r.code} className="ml-auto min-w-0 shrink-[4] truncate font-label text-[9px] text-outline">
+                    {r.code}
+                  </span>
                 </button>
                 <p className="mt-1 text-xs text-on-surface-variant">{r.description}</p>
                 {gauge ? (
