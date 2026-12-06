@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -9,10 +10,17 @@ import {
   msRunning,
   msftInformationalRunV3,
 } from '../../../test/fixtures';
+import { ApiError, getPriceWindow } from '../../../api/researchRuns';
 import { mockViewport } from '../../../test/mockViewport';
+import { priceWindowFixture } from '../../../test/priceBars';
 import { expectResearchOnlyCopy } from '../../../test/researchOnlyCopy';
 import type { ReportMode, ResearchRun } from '../../../types/research';
 import ResearchReport from './ResearchReport';
+
+vi.mock('../../../api/researchRuns', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../api/researchRuns')>()),
+  getPriceWindow: vi.fn(async () => priceWindowFixture),
+}));
 
 const renderReport = (
   run: ResearchRun,
@@ -25,14 +33,16 @@ const renderReport = (
   } = {},
 ) =>
   render(
-    <ResearchReport
-      run={run}
-      mode={props.mode}
-      history={props.history ?? []}
-      historical={props.historical ?? false}
-      exhausted={props.exhausted ?? false}
-      onCheckAgain={props.onCheckAgain ?? vi.fn()}
-    />,
+    <QueryClientProvider client={new QueryClient()}>
+      <ResearchReport
+        run={run}
+        mode={props.mode}
+        history={props.history ?? []}
+        historical={props.historical ?? false}
+        exhausted={props.exhausted ?? false}
+        onCheckAgain={props.onCheckAgain ?? vi.fn()}
+      />
+    </QueryClientProvider>,
   );
 
 const earlierMs: ResearchRun = {
@@ -47,6 +57,7 @@ describe('ResearchReport (mode D, stacked)', () => {
     renderReport(msReviewRunV3);
     expect(screen.getByRole('heading', { level: 1, name: 'MS' })).toBeInTheDocument();
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
+      'Price',
       'Why this result?',
       'Metrics',
       'AI interpretation',
@@ -172,6 +183,35 @@ describe('ResearchReport (mode D, stacked)', () => {
     }
   });
 
+  it('charts the price window above the reasons, and a marker selects its source', async () => {
+    const { container } = renderReport(msReviewRunV3);
+    const chart = screen.getByRole('region', { name: /^Price/ });
+    await within(chart).findByRole('group', { name: 'Chart mode' });
+    expect(within(chart).getByRole('heading', { name: 'Price · 21 sessions' })).toBeInTheDocument();
+    expectResearchOnlyCopy(container, msReviewRunV3);
+
+    await userEvent.click(within(chart).getByRole('button', { name: '1 SEC filing on Nov 20' }));
+    const filing = msReviewRunV3.sources.find(
+      (s) => s.source_type === 'filing' && s.event_time?.startsWith('2026-11-20'),
+    )!;
+    const sources = screen.getByRole('region', { name: 'Sources' });
+    expect(sources.querySelector(`[data-evidence-id="${filing.evidence_id}"]`)).toHaveAttribute('aria-current', 'true');
+    expect(within(chart).getByRole('button', { name: '1 SEC filing on Nov 20' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('shows the plain message in the chart panel on a 404 while every other panel renders', async () => {
+    vi.mocked(getPriceWindow).mockRejectedValueOnce(
+      new ApiError(404, { code: 'PRICE_WINDOW_UNAVAILABLE', message: 'No price window.' }),
+    );
+    renderReport(msReviewRunV3);
+    const chart = screen.getByRole('region', { name: /^Price/ });
+    expect(await within(chart).findByText('No price data was saved for this run.')).toBeInTheDocument();
+    for (const name of ['Why this result?', 'Metrics', 'AI interpretation', 'Sources']) {
+      expect(screen.getByRole('region', { name })).toBeInTheDocument();
+    }
+    expect(within(screen.getByRole('region', { name: 'Metrics' })).getByText('20-session return')).toBeInTheDocument();
+  });
+
   it('uses the singular for one source', () => {
     renderReport({ ...msReviewRunV3, sources: msReviewRunV3.sources.slice(0, 1) });
     expect(within(screen.getByRole('region', { name: 'Sources' })).getByText('1 item')).toBeInTheDocument();
@@ -184,7 +224,7 @@ describe('ResearchReport mode selection', () => {
     localStorage.clear();
   });
 
-  const stackedHeadings = ['Why this result?', 'Metrics', 'AI interpretation', 'Sources'];
+  const stackedHeadings = ['Price', 'Why this result?', 'Metrics', 'AI interpretation', 'Sources'];
   const h2s = () => screen.queryAllByRole('heading', { level: 2 }).map((h) => h.textContent);
 
   const expectWorkstation = () => {
