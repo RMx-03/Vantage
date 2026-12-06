@@ -1,31 +1,36 @@
-import type { ResearchRun } from '../../types/research';
-import { formatUtcDate } from './dateFormatters';
-import { StatusChip, CopyButton } from '../../components/ui';
-import ReasonsPanel from './ReasonsPanel';
-import ResearchMetrics from './ResearchMetrics';
-import DataQualityPanel from './DataQualityPanel';
-import InterpretationPanel from './InterpretationPanel';
-import SnapshotProvenancePanel from './SnapshotProvenancePanel';
-import SourcesPanel from './SourcesPanel';
-import RunDetails from './RunDetails';
+import type { ResearchRun } from "../../types/research";
+import { formatUtcDate } from "./dateFormatters";
+import { StatusChip, CopyButton } from "../../components/ui";
+import ReasonsPanel from "./ReasonsPanel";
+import ResearchMetrics from "./ResearchMetrics";
+import DataQualityPanel from "./DataQualityPanel";
+import InterpretationPanel from "./InterpretationPanel";
+import SnapshotProvenancePanel from "./SnapshotProvenancePanel";
+import SourcesPanel from "./SourcesPanel";
+import RunDetails from "./RunDetails";
 
 interface ResearchResultProps {
   run: ResearchRun;
   historical?: boolean;
 }
 
-export default function ResearchResult({ run, historical = false }: ResearchResultProps) {
-  const isWorkflowFailed = run.workflow_status === 'failed';
+export default function ResearchResult({
+  run,
+  historical = false,
+}: ResearchResultProps) {
+  const isWorkflowFailed = run.workflow_status === "failed";
 
   return (
     <div className="space-y-6 w-full max-w-5xl mx-auto">
       {/* Historical Marker */}
       {historical && (
         <div className="flex items-center justify-between border border-primary/30 bg-primary/5 px-4 py-2 font-label text-[10px] uppercase tracking-widest text-primary">
-          <span className="font-semibold uppercase tracking-wider">Historical run result</span>
+          <span className="font-semibold uppercase tracking-wider">
+            Historical run result
+          </span>
           <span>
-            Original as of:{' '}
-            {run.as_of ? formatUtcDate(run.as_of) : 'Unavailable'}
+            Original as of:{" "}
+            {run.as_of ? formatUtcDate(run.as_of) : "Unavailable"}
           </span>
         </div>
       )}
@@ -57,7 +62,8 @@ export default function ResearchResult({ run, historical = false }: ResearchResu
               Research run execution failed
             </div>
             <p className="text-sm">
-              {run.error_message_safe || 'An unexpected error occurred during execution.'}
+              {run.error_message_safe ||
+                "An unexpected error occurred during execution."}
             </p>
             {run.error_code && (
               <div className="mt-2 text-xs font-label text-error">
@@ -65,24 +71,25 @@ export default function ResearchResult({ run, historical = false }: ResearchResu
               </div>
             )}
             <div className="mt-1 text-xs font-label text-outline">
-              Run ID: <span className="text-on-surface-variant">{run.run_id}</span>
+              Run ID:{" "}
+              <span className="text-on-surface-variant">{run.run_id}</span>
             </div>
           </div>
         ) : (
           <p className="text-base text-on-surface-variant leading-relaxed max-w-3xl">
-            {run.summary || 'Summary unavailable for this run.'}
+            {run.summary || "Summary unavailable for this run."}
           </p>
         )}
 
         <div className="mt-4 pt-3 border-t border-outline-variant/30 flex flex-wrap items-center justify-between gap-2 text-xs text-outline">
           <span>
-            Market As-Of:{' '}
+            Market As-Of:{" "}
             <strong className="text-on-surface-variant font-label">
-              {run.as_of ? formatUtcDate(run.as_of) : 'Unavailable'}
+              {run.as_of ? formatUtcDate(run.as_of) : "Unavailable"}
             </strong>
           </span>
           <span>
-            Workflow status:{' '}
+            Workflow status:{" "}
             <strong className="capitalize text-on-surface-variant font-label">
               {run.workflow_status}
             </strong>
@@ -100,13 +107,21 @@ export default function ResearchResult({ run, historical = false }: ResearchResu
       <InterpretationPanel interpretation={run.interpretation} />
 
       {/* Level 5: Data Quality */}
-      <DataQualityPanel dataQuality={run.data_quality} modelInfo={run.model_info} />
+      <DataQualityPanel
+        dataQuality={run.data_quality}
+        modelInfo={run.model_info}
+      />
 
       {/* Level 6: Evidence Sources */}
       <SourcesPanel sources={run.sources} />
 
       {/* Level 7: Snapshot Provenance */}
-      <SnapshotProvenancePanel snapshot={run.snapshot} />
+      <SnapshotProvenancePanel
+        snapshot={run.snapshot}
+        newsSources={run.sources.filter(
+          (source) => source.source_type === "news",
+        )}
+      />
 
       {/* Level 8: Run Details */}
       <RunDetails run={run} />

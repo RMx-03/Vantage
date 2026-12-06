@@ -34,7 +34,7 @@ from app.domain.research import (
 )
 from app.providers.contracts import NewsProvider
 from app.providers.registry import ProviderSet
-from app.services.evidence import merge_news
+from app.services.evidence import merge_news, usable_company_name
 from app.services.run_inputs import OPTIONAL_ROLES, RunInputs
 from app.services.sectors import sic_to_sector_etf
 from app.services.sessions import market_snapshot_hash
@@ -44,6 +44,10 @@ logger = logging.getLogger(__name__)
 
 FILING_LOOKBACK_DAYS = 30
 NEWS_ITEM_LIMIT = 10
+# Each provider returns up to this many items from the window; merge_news picks the
+# NEWS_ITEM_LIMIT kept items from that pool. No extra requests: providers already
+# fetch the whole window and used to discard all but their newest ten.
+NEWS_POOL_LIMIT = 200
 ROLE_WAIT_MARGIN_SECONDS = 2.0
 MARKET_CONTEXT_SYMBOL = "SPY"
 
@@ -244,7 +248,7 @@ def collect_inputs(
 
     def news_call(provider: NewsProvider) -> Callable[[], NewsSnapshot]:
         return lambda: provider.fetch_company_news(
-            symbol, cutoff, now, news_lookback_days, NEWS_ITEM_LIMIT
+            symbol, cutoff, now, news_lookback_days, NEWS_POOL_LIMIT
         )
 
     for index, news_provider in enumerate(providers.news):
@@ -355,7 +359,12 @@ def collect_inputs(
                     error_code=code,
                 )
             )
-        news = merge_news(news_snapshots, symbol=symbol, limit=NEWS_ITEM_LIMIT)
+        news = merge_news(
+            news_snapshots,
+            symbol=symbol,
+            limit=NEWS_ITEM_LIMIT,
+            company_name=usable_company_name(filings),
+        )
     with get_tracer().start_as_current_span("validate_news_quality") as v_span:
         v_span.set_attribute("vantage.run_id", run_id)
 

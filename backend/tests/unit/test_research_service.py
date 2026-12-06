@@ -272,7 +272,7 @@ def test_non_vantage_error_becomes_a_failed_snapshot_not_a_failed_run() -> None:
     repo.finalize_success.assert_called_once()
 
 
-def test_single_provider_snapshot_is_saved_unchanged_with_same_hash() -> None:
+def test_single_provider_snapshot_keeps_its_header_and_hashes_what_is_saved() -> None:
     from dataclasses import replace
     from uuid import uuid4
 
@@ -296,10 +296,18 @@ def test_single_provider_snapshot_is_saved_unchanged_with_same_hash() -> None:
     run_to_completion(service, user_id=uuid4(), symbol="AAPL", now=now)
 
     market, news = repo.save_snapshot.call_args.args[2:4]
-    assert news is returned["snap"]
-    assert merge_news([news], symbol="AAPL", limit=10) is news
+    provider_snap = returned["snap"]
+    # One provider goes through the same selection as several: header kept.
+    assert news.model_dump(exclude={"items"}) == provider_snap.model_dump(
+        exclude={"items"}
+    )
+    assert [i.evidence_id for i in news.items] == [
+        i.evidence_id for i in provider_snap.items
+    ]
+    # Selecting again from what was saved changes nothing, so the hash is stable.
+    assert merge_news([news], symbol="AAPL", limit=10) == news
     assert repo.save_snapshot.side_effect(1, None, market, news) == (
-        combined_snapshot_hash(market, returned["snap"])
+        combined_snapshot_hash(market, news)
     )
 
 
@@ -439,7 +447,7 @@ def test_full_run_saves_v3_outputs_and_company_attribution() -> None:
     llm = _StubLLM()
     service, repo = _run_set(_full_set(news=(_StubNews("alpaca"),), llm=llm))
 
-    assert service.versions.metrics == "eod-metrics-v4"
+    assert service.versions.metrics == "eod-metrics-v5"
     assert service.versions.policy == "research-policy-v3"
     assert service.versions.response_schema == "research-run-response-v3"
     assert service.versions.workflow == "eod-research-v1"

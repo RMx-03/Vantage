@@ -41,6 +41,7 @@ from app.services.research_run import (
     get_research_service,
 )
 from app.repositories.users import UserRepository
+from app.services.data_stage import NEWS_POOL_LIMIT
 from app.services.policy import PolicyResult
 from app.services.run_executor import RunExecutor, get_run_executor
 from app.providers.registry import build_interpretation_provider
@@ -227,7 +228,7 @@ def test_service_shares_exchange_cutoff_across_market_news_and_persistence(
         cutoff,
         request_time,
         7,
-        10,
+        NEWS_POOL_LIMIT,
     )
     saved_market = repo.save_snapshot.call_args.args[2]
     assert saved_market.as_of == cutoff

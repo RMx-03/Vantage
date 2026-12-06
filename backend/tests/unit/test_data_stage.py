@@ -25,7 +25,7 @@ from app.domain.research import (
 from app.providers.llm import DisabledInterpretationProvider
 from app.providers.registry import ProviderSet
 from app.services import data_stage
-from app.services.data_stage import collect_inputs
+from app.services.data_stage import NEWS_POOL_LIMIT, collect_inputs
 
 NOW = datetime(2026, 11, 13, 22, 0, tzinfo=UTC)
 CUTOFF = datetime(2026, 11, 13, 21, 0, tzinfo=UTC)
@@ -230,13 +230,16 @@ def test_happy_path_passes_context_symbols_and_builds_six_records() -> None:
     assert out.records[0].content_hash == "a" * 64
     assert all(r.content_hash is None for r in out.records[1:])
     assert providers.filings.args == ("AAPL", CUTOFF, NOW, 30)
-    assert providers.news[0].args == ("AAPL", CUTOFF, NOW, 7, 10)
+    assert providers.news[0].args == ("AAPL", CUTOFF, NOW, 7, NEWS_POOL_LIMIT)
     assert providers.fundamentals.args == ("AAPL", NOW)
     assert providers.fundamentals.cutoff == CUTOFF
     assert providers.macro.args == (SESSIONS[-1], NOW)
     assert providers.crosscheck.args == ("AAPL", SESSIONS[0], SESSIONS[-1], NOW)
-    # one provider and success: the merged snapshot is the provider's own object
-    assert out.news is providers.news[0].snapshot
+    # one provider: its header is kept; selection only changes the items
+    assert providers.news[0].snapshot is not None
+    assert out.news.model_dump(exclude={"items"}) == providers.news[
+        0
+    ].snapshot.model_dump(exclude={"items"})
 
 
 def test_filings_not_configured() -> None:
