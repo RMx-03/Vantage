@@ -6,7 +6,10 @@ interface ReasonsPanelProps {
   warnings: string[];
 }
 
-export default function ReasonsPanel({ reasons, warnings }: ReasonsPanelProps) {
+export default function ReasonsPanel({ reasons, warnings: allWarnings }: ReasonsPanelProps) {
+  // The API copies each warning reason's description into warnings; the reason card shows it.
+  const described = new Set(reasons.map((reason) => reason.description));
+  const warnings = allWarnings.filter((warning) => !described.has(warning));
   return (
     <Panel>
       <div className="mb-4">
