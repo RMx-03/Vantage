@@ -19,10 +19,11 @@ Copy `.env.example` to `.env` and set:
 |---|---|
 | `VITE_API_URL` | Backend origin, such as `http://localhost:8000` (local dev only) |
 | `VITE_RESEARCH_WORKBENCH_ENABLED` | `true` shows the Workbench nav item and its routes. Default off; the backend needs `RESEARCH_WORKBENCH_ENABLED=true` as well |
+| `VITE_RESEARCH_REPORT_MODES_ENABLED` | `true` shows the dense research report layouts and their mode buttons beside the existing result view. Default off |
 
 Leave `VITE_API_URL` unset for the Vercel build. API calls then go to the same origin, and the rewrite in `vercel.json` proxies `/api/*` to the Heroku backend.
 
-Vite values are build-time configuration. The Docker image accepts `VITE_API_URL` and `VITE_RESEARCH_WORKBENCH_ENABLED` as build arguments through Docker Compose. On Vercel, set the flag in the project's environment variables and redeploy.
+Vite values are build-time configuration. The Docker image accepts `VITE_API_URL`, `VITE_RESEARCH_WORKBENCH_ENABLED` and `VITE_RESEARCH_REPORT_MODES_ENABLED` as build arguments through Docker Compose. On Vercel, set the flag in the project's environment variables and redeploy.
 
 ## Run and verify
 

@@ -164,3 +164,10 @@ export interface SafeError {
   request_id?: string | null;
   retryable?: boolean;
 }
+
+export type ReportMode = 'A' | 'B' | 'C' | 'D';
+export type DirectionTheme = 'greenred' | 'blueorange';
+export interface DisplayPreferences {
+  direction: DirectionTheme;
+  mode: ReportMode;
+}
