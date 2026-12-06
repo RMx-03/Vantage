@@ -332,7 +332,7 @@ function PriceChart({
             <line x1={PL} x2={W - PR} y1={y(0)} y2={y(0)} strokeDasharray="2 3" className="stroke-outline-variant" />
           )}
           {Object.values(LANES).map((l) => (
-            <text key={l.lane} x={W - PR + 10} y={laneTop + l.row * 13 + 9} className="fill-outline">
+            <text key={l.lane} x={W - PR + 12} y={laneTop + l.row * 13 + 9} className="fill-outline">
               {l.lane}
             </text>
           ))}
