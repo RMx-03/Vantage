@@ -92,4 +92,10 @@ describe('ReasonsList', () => {
     const { container } = renderList(run);
     expectResearchOnlyCopy(container, run);
   });
+
+  it('says "1 linked source" for a single linked source', () => {
+    const [first, ...rest] = msReviewRunV3.reasons;
+    renderList({ ...msReviewRunV3, reasons: [{ ...first, evidence_ids: ['ev-1'] }, ...rest] });
+    expect(screen.getByRole('button', { name: '1 linked source' })).toBeInTheDocument();
+  });
 });

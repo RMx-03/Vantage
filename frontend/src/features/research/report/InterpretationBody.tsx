@@ -132,8 +132,8 @@ export default function InterpretationBody({
 
       {i.warnings.length > 0 && (
         <ul className="mt-2 space-y-0.5">
-          {i.warnings.map((w) => (
-            <li key={w} className="text-[11px] text-on-surface-variant font-label">
+          {i.warnings.map((w, n) => (
+            <li key={`${n}-${w}`} className="text-[11px] text-on-surface-variant font-label">
               {w}
             </li>
           ))}

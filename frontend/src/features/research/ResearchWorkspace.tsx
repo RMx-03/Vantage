@@ -186,7 +186,7 @@ function OwnerWorkspace({
   if (reportModesEnabled() && runId) {
     return (
       <div className="w-full px-6 flex flex-col gap-3">
-        <ReportLoadBoundary>
+        <ReportLoadBoundary key={runId}>
           <Suspense fallback={loadingLine}>
             <FlaggedReport
               bar={{

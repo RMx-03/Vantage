@@ -95,7 +95,7 @@ export default function ReasonsList({
                     onClick={() => onSetFilter(`reason:${r.code}`)}
                     className="mt-1 font-label text-[10px] text-primary hover:underline"
                   >
-                    {r.evidence_ids.length} linked sources
+                    {r.evidence_ids.length} linked {r.evidence_ids.length === 1 ? 'source' : 'sources'}
                   </button>
                 )}
               </li>

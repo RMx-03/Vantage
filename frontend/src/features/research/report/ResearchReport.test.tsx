@@ -54,7 +54,7 @@ describe('ResearchReport (mode D, stacked)', () => {
 
     renderReport(msReviewRunV3, { history: [msReviewRunV3, earlierMs] });
     expect(
-      within(screen.getByRole('region', { name: 'Metrics' })).getByText(/eod-metrics-v3 · Δ vs Nov 21, 2026/),
+      within(screen.getByRole('region', { name: 'Metrics' })).getByText(/eod-metrics-v3 · Δ vs Nov 20, 2026/),
     ).toBeInTheDocument();
     expect(within(screen.getByRole('region', { name: 'Metrics' })).getByText('Δ prev')).toBeInTheDocument();
   });
@@ -133,5 +133,39 @@ describe('ResearchReport (mode D, stacked)', () => {
     expect(
       within(screen.getByRole('region', { name: 'Sources' })).getByText(/Showing evidence for NEGATIVE_NEWS_SENTIMENT/),
     ).toBeInTheDocument();
+  });
+
+  it('dates the Δ comparison by the earlier run’s as-of date, not its creation time', () => {
+    renderReport(msReviewRunV3, { history: [earlierMs] });
+    const aux = within(screen.getByRole('region', { name: 'Metrics' })).getByText(/Δ vs/);
+    expect(aux).toHaveTextContent('Δ vs Nov 20, 2026');
+    expect(aux).not.toHaveTextContent('Nov 21');
+  });
+
+  it('falls back to the creation date when the earlier run has no as-of date', () => {
+    renderReport(msReviewRunV3, { history: [{ ...earlierMs, as_of: null, created_at: '2026-11-21T06:00:00+00:00' }] });
+    // No as_of means it cannot be ordered by market date; created_at (Nov 21) is still earlier than the run.
+    expect(within(screen.getByRole('region', { name: 'Metrics' })).getByText(/Δ vs Nov 21, 2026/)).toBeInTheDocument();
+  });
+
+  it('scrolls the Sources panel into view when a reason’s linked sources are opened', async () => {
+    const scroll = vi.fn();
+    window.HTMLElement.prototype.scrollIntoView = scroll;
+    try {
+      renderReport(msReviewRunV3);
+      const why = screen.getByRole('region', { name: 'Why this result?' });
+      await userEvent.click(within(why).getByRole('button', { name: /linked sources?$/ }));
+      const sources = screen.getByRole('region', { name: 'Sources' });
+      expect(scroll).toHaveBeenCalledWith({ block: 'start' });
+      expect(scroll.mock.contexts.at(-1)).toContain(sources);
+    } finally {
+      // @ts-expect-error jsdom has no scrollIntoView; restore that
+      delete window.HTMLElement.prototype.scrollIntoView;
+    }
+  });
+
+  it('uses the singular for one source', () => {
+    renderReport({ ...msReviewRunV3, sources: msReviewRunV3.sources.slice(0, 1) });
+    expect(within(screen.getByRole('region', { name: 'Sources' })).getByText('1 item')).toBeInTheDocument();
   });
 });

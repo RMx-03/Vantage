@@ -100,4 +100,12 @@ describe('InterpretationBody', () => {
     const { container } = renderBody(run);
     expectResearchOnlyCopy(container, run);
   });
+
+  it('renders duplicate warnings without a duplicate-key error', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    renderBody({ ...msReviewRunV3, interpretation: { ...msReviewRunV3.interpretation!, warnings: ['Same.', 'Same.'] } });
+    expect(screen.getAllByText('Same.')).toHaveLength(2);
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
 });
