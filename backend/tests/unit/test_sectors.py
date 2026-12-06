@@ -131,7 +131,7 @@ def test_every_etf_is_used() -> None:
 
 # The sector map decides which relative-return metric a run gets, so editing it changes
 # stored numbers. A change needs a new METRICS_VERSION; then update both values below.
-PINNED_METRICS_VERSION = "eod-metrics-v3"
+PINNED_METRICS_VERSION = "eod-metrics-v4"
 PINNED_SECTOR_MAP_DIGEST = (
     "1dcb9d3506b9fe457a82aed4d4684aedaadba31eb8cfedb162a5c509676fdfa4"
 )

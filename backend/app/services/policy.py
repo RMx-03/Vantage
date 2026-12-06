@@ -19,7 +19,7 @@ from app.services.metrics import ROLE_METRIC_KEYS
 from app.services.quality import assess_quality
 from app.services.run_inputs import OPTIONAL_ROLES, RunInputs
 
-POLICY_VERSION: Literal["research-policy-v2"] = "research-policy-v2"
+POLICY_VERSION: Literal["research-policy-v3"] = "research-policy-v3"
 CROSSCHECK_THRESHOLD: float = 0.01
 VOLATILITY_THRESHOLD: float = 0.40
 
@@ -40,11 +40,12 @@ REASON_ORDER: dict[str, int] = {
     "SECTOR_UNMAPPED": 19,
     "FUNDAMENTALS_UNAVAILABLE": 20,
     "FUNDAMENTALS_PARTIAL": 21,
-    "MACRO_DATA_STALE": 22,
-    "MACRO_DATA_PARTIAL": 23,
-    "MACRO_PROVIDER_FAILED": 24,
-    "PRICE_CROSSCHECK_UNAVAILABLE": 25,
-    "CONTEXT_BARS_UNAVAILABLE": 26,
+    "FUNDAMENTALS_STALE": 22,
+    "MACRO_DATA_STALE": 23,
+    "MACRO_DATA_PARTIAL": 24,
+    "MACRO_PROVIDER_FAILED": 25,
+    "PRICE_CROSSCHECK_UNAVAILABLE": 26,
+    "CONTEXT_BARS_UNAVAILABLE": 27,
     "ELEVATED_VOLATILITY": 30,
     "NEGATIVE_NEWS_SENTIMENT": 31,
 }
@@ -378,7 +379,8 @@ def _input_reasons(
         inputs.fundamentals is not None
         and quality["fundamentals"]
         not in (RoleQuality.NOT_CONFIGURED, RoleQuality.FAILED)
-        and inputs.fundamentals.quality == ComponentQuality.PARTIAL
+        and inputs.fundamentals.quality
+        in (ComponentQuality.PARTIAL, ComponentQuality.STALE)
         and (keys := missing_keys("fundamentals"))
     ):
         add(
@@ -388,6 +390,18 @@ def _input_reasons(
             "Part of the latest annual SEC data was unavailable; the affected "
             "fundamentals metrics are unavailable.",
             keys,
+        )
+
+    period_end = inputs.fundamentals.period_end if inputs.fundamentals else None
+    if quality["fundamentals"] == RoleQuality.STALE and period_end is not None:
+        add(
+            "FUNDAMENTALS_STALE",
+            "Fundamentals Stale",
+            "info",
+            "The latest annual SEC data found is for the fiscal year ending "
+            f"{period_end.isoformat()}, more than 18 months before this run; "
+            "fundamentals metrics describe that year.",
+            list(ROLE_METRIC_KEYS["fundamentals"]),
         )
 
     if inputs.macro is not None and any(

@@ -359,10 +359,10 @@ def test_metric_order_is_stable() -> None:
     assert [metric.key for metric in metrics][11:] == NEW_KEYS
 
 
-def test_metrics_use_v3_calculation_contract() -> None:
+def test_metrics_use_v4_calculation_contract() -> None:
     metrics = calculate_metrics(snapshot([100.0] * 21), news_snapshot())
 
-    assert {metric.calculation_version for metric in metrics} == {"eod-metrics-v3"}
+    assert {metric.calculation_version for metric in metrics} == {"eod-metrics-v4"}
 
 
 NEW_KEYS = [
@@ -414,7 +414,7 @@ def test_without_inputs_new_metrics_are_missing_and_no_crosscheck() -> None:
         assert values[key].value is None
         assert values[key].quality == ComponentQuality.MISSING
         assert values[key].as_of == datetime(2026, 9, 14, tzinfo=UTC)
-        assert values[key].calculation_version == "eod-metrics-v3"
+        assert values[key].calculation_version == "eod-metrics-v4"
 
 
 def test_new_metric_definitions() -> None:
@@ -555,6 +555,21 @@ def test_fundamentals_metrics_use_period_end_as_of() -> None:
     assert growth.as_of == datetime(2025, 9, 27, tzinfo=UTC)
     assert values["net_margin_fy"].value == pytest.approx(0.2)
     assert values["net_margin_fy"].as_of == datetime(2025, 9, 27, tzinfo=UTC)
+
+
+def test_stale_fundamentals_keep_their_values_and_read_stale() -> None:
+    stale = fundamentals(quality=ComponentQuality.STALE, period_end=date(2014, 12, 31))
+    values = by_key(
+        calculate_metrics(
+            snapshot([100.0] * 21), news_snapshot(), configured(fundamentals=stale)
+        )
+    )
+
+    for key in ("revenue_growth_fy_yoy", "net_margin_fy"):
+        assert values[key].quality == ComponentQuality.STALE
+        assert values[key].as_of == datetime(2014, 12, 31, tzinfo=UTC)
+    assert values["revenue_growth_fy_yoy"].value == pytest.approx(0.10)
+    assert values["net_margin_fy"].value == pytest.approx(0.2)
 
 
 @pytest.mark.parametrize("prior", [0.0, None])

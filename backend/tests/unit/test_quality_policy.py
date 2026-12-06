@@ -533,7 +533,7 @@ def test_every_role_not_configured_gives_four_info_reasons(
     not_configured = [r for r in result.reasons if r.code == "PROVIDER_NOT_CONFIGURED"]
     assert len(not_configured) == 4
     assert all(r.severity == "info" and r.metric_keys for r in not_configured)
-    assert all(r.policy_version == "research-policy-v2" for r in result.reasons)
+    assert all(r.policy_version == "research-policy-v3" for r in result.reasons)
     assert result.data_quality.filings == RoleQuality.NOT_CONFIGURED
     assert result.data_quality.crosscheck == RoleQuality.NOT_CONFIGURED
     assert result.data_quality.overall == OverallQuality.SUFFICIENT
@@ -920,6 +920,60 @@ def test_partial_fundamentals_lists_only_the_missing_metrics(
     )
     assert _codes(result, "warning") == []
     assert result.research_status == ResearchStatus.INFORMATIONAL
+
+
+def test_stale_fundamentals_add_an_info_reason_naming_the_fiscal_year(
+    valid_market: MarketSnapshot,
+    healthy_news: NewsSnapshot,
+    healthy_model: AIInterpretation,
+) -> None:
+    stale = _funds(
+        quality=ComponentQuality.STALE, fiscal_year=2014, period_end=date(2014, 12, 31)
+    )
+    metrics = [_gap("revenue_growth_fy_yoy", 0.05), _gap("net_margin_fy", 0.1)]
+
+    result = _run(
+        valid_market,
+        healthy_news,
+        healthy_model,
+        _configured(fundamentals=stale),
+        metrics,
+    )
+
+    reason = next(r for r in result.reasons if r.code == "FUNDAMENTALS_STALE")
+    assert reason.severity == "info"
+    assert reason.metric_keys == ["revenue_growth_fy_yoy", "net_margin_fy"]
+    assert reason.description == (
+        "The latest annual SEC data found is for the fiscal year ending 2014-12-31, "
+        "more than 18 months before this run; fundamentals metrics describe that year."
+    )
+    assert "FUNDAMENTALS_PARTIAL" not in [r.code for r in result.reasons]
+    assert _codes(result, "warning") == []
+    assert result.research_status == ResearchStatus.INFORMATIONAL
+
+
+def test_stale_and_partial_fundamentals_explain_both(
+    valid_market: MarketSnapshot,
+    healthy_news: NewsSnapshot,
+    healthy_model: AIInterpretation,
+) -> None:
+    stale = _funds(
+        quality=ComponentQuality.STALE, fiscal_year=2014, period_end=date(2014, 12, 31)
+    )
+    metrics = [_gap("revenue_growth_fy_yoy", None), _gap("net_margin_fy", 0.1)]
+
+    result = _run(
+        valid_market,
+        healthy_news,
+        healthy_model,
+        _configured(fundamentals=stale),
+        metrics,
+    )
+
+    codes = [r.code for r in result.reasons]
+    assert codes.index("FUNDAMENTALS_PARTIAL") < codes.index("FUNDAMENTALS_STALE")
+    partial = next(r for r in result.reasons if r.code == "FUNDAMENTALS_PARTIAL")
+    assert partial.metric_keys == ["revenue_growth_fy_yoy"]
 
 
 def test_complete_macro_and_fundamentals_add_no_partial_reasons(
