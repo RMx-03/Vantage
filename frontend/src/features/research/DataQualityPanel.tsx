@@ -1,30 +1,10 @@
 import type { DataQuality, ModelInfo, RoleQuality } from '../../types/research';
 import { Panel, PanelHeader } from '../../components/ui';
+import { qualityBadgeClass as getQualityBadgeClass } from './qualityStyles';
 
 interface DataQualityPanelProps {
   dataQuality: DataQuality | null;
   modelInfo: ModelInfo | null;
-}
-
-function getQualityBadgeClass(status: string) {
-  switch (status) {
-    case 'sufficient':
-    case 'fresh':
-    case 'healthy':
-      return 'border-outline-variant bg-surface-container-highest text-on-surface';
-    case 'degraded':
-    case 'partial':
-    case 'stale':
-      return 'border-outline bg-surface-container-highest text-on-surface-variant font-bold';
-    case 'insufficient':
-    case 'missing':
-    case 'failed':
-      return 'border-error-container bg-error-container/30 text-error';
-    case 'not_run':
-    case 'not_configured':
-    default:
-      return 'border-outline-variant/30 bg-surface-container text-outline';
-  }
 }
 
 const ROLE_TILES: {

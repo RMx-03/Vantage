@@ -37,6 +37,16 @@ export const METRIC_KEY_GROUPS: Record<string, MetricGroup> = {
   price_crosscheck_max_deviation: 'evidence',
 };
 
+/** Metrics whose sign is a direction (up or down), shown with an arrow and a sign. */
+export function isDirectionalMetric(key: string): boolean {
+  return (
+    key.startsWith('return_') ||
+    key.startsWith('excess_return_') ||
+    key === 'revenue_growth_fy_yoy' ||
+    key === 'max_drawdown_20'
+  );
+}
+
 export function metricGroupOf(key: string): MetricGroup {
   if (key in METRIC_KEY_GROUPS) return METRIC_KEY_GROUPS[key];
   return key.startsWith('excess_return_') ? 'relative' : 'other';

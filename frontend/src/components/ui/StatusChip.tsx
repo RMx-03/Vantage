@@ -3,19 +3,19 @@ import type { ResearchStatus } from '../../types/research';
 const VARIANTS: Record<string, { label: string; className: string }> = {
   informational: {
     label: 'informational',
-    className: 'border-outline-variant bg-surface-container-highest text-on-surface-variant',
+    className: 'border-sev-info/50 bg-sev-info/10 text-sev-info',
   },
   review: {
     label: 'review',
-    className: 'border-outline bg-surface-container-highest text-on-surface font-bold',
+    className: 'border-sev-warn/50 bg-sev-warn/10 text-sev-warn font-bold',
   },
   insufficient_data: {
     label: 'insufficient data',
-    className: 'border-error-container bg-error-container/30 text-error',
+    className: 'border-sev-block/50 bg-sev-block/10 text-sev-block',
   },
   failed: {
     label: 'failed',
-    className: 'border-error-container bg-error-container/40 text-error',
+    className: 'border-sev-block/60 bg-error-container/40 text-sev-block',
   },
   unknown: {
     label: 'unknown',

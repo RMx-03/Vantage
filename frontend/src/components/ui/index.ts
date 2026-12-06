@@ -5,3 +5,6 @@ export { default as StatusChip } from './StatusChip';
 export { default as Drawer } from './Drawer';
 export { default as CopyButton } from './CopyButton';
 export { default as LineChart } from './LineChart';
+export { default as SignedValue } from './SignedValue';
+export { default as QualityDot } from './QualityDot';
+export { default as SeverityBadge } from './SeverityBadge';

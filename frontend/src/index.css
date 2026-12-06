@@ -63,6 +63,27 @@
   --radius-full: 0px;
 }
 
+/* Research colour system. Static so SVG can read them through var() even when no
+   utility class uses a token yet. Colour is never the only cue: each use pairs it
+   with an icon, arrow, sign or word. */
+@theme static {
+  --color-pos: #5fc79a;
+  --color-neg: #ef7f78;
+  --color-sev-info: #9fb7d6;
+  --color-sev-warn: #e2b85c;
+  --color-sev-block: #ee7d77;
+  --color-q-fresh: #6cc4a1;
+  --color-ev-news: #9fb7d6;
+  --color-ev-filing: #b9a3e3;
+  --color-ev-insider: #e0a06b;
+}
+
+/* Direction-colour theme for red-green colour blindness (Settings > Display). */
+:root[data-dir="blueorange"] {
+  --color-pos: #7ab3ff;
+  --color-neg: #f2a25c;
+}
+
 @utility material-symbols-outlined {
     font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
     vertical-align: middle;
@@ -102,21 +123,50 @@ html {
     overflow: hidden;
 }
 
-/* Custom Scrollbar for Terminal */
+/* Scrollbars: square and thin, with a transparent track so the bar sits on any
+   surface (page, panel, drawer, table). The thumb is inset by a transparent border. */
 ::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
+    width: 10px;
+    height: 10px;
 }
 
-::-webkit-scrollbar-track {
-    background: #000000;
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+    background: transparent;
+}
+
+::-webkit-scrollbar-button {
+    display: none;
+    width: 0;
+    height: 0;
 }
 
 ::-webkit-scrollbar-thumb {
-    background: #191a1a;
+    min-height: 28px;
+    border: 3px solid transparent;
     border-radius: 0px;
+    background-clip: padding-box;
+    background-color: color-mix(in srgb, var(--color-outline-variant) 55%, transparent);
+}
+
+:hover::-webkit-scrollbar-thumb {
+    background-color: var(--color-outline-variant);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-    background: #252626;
+    border-width: 2px;
+    background-color: var(--color-outline);
+}
+
+::-webkit-scrollbar-thumb:active {
+    border-width: 2px;
+    background-color: var(--color-on-surface-variant);
+}
+
+/* Firefox only: Chrome 121+ ignores ::-webkit-scrollbar on elements that set these. */
+@supports not selector(::-webkit-scrollbar) {
+    * {
+        scrollbar-width: thin;
+        scrollbar-color: var(--color-outline-variant) transparent;
+    }
 }
