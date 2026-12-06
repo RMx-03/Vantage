@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { msReviewRunV3, msftInformationalRunV3 } from '../src/test/fixtures';
+import { priceWindowFixture } from '../src/test/priceBars';
 import { mockAuth } from './authMocks';
 
 // Runs only in the `report-modes` project: a dev server on :5174 with the flag on.
@@ -19,6 +20,21 @@ async function installMocks(page: Page) {
       contentType: 'application/json',
       body: JSON.stringify(run === msReviewRunV3 && !finished ? running : run),
     });
+  });
+
+  // The MS run has its stored window; the MSFT run has none, like a pre-snapshot run.
+  await page.route('**/api/v1/research-runs/*/price-window', async (route) => {
+    await route.fulfill(
+      route.request().url().includes(msReviewRunV3.run_id)
+        ? { status: 200, contentType: 'application/json', body: JSON.stringify(priceWindowFixture) }
+        : {
+            status: 404,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              detail: { code: 'PRICE_WINDOW_UNAVAILABLE', message: 'No price window.', retryable: false },
+            }),
+          },
+    );
   });
 
   await page.route('**/api/v1/research-runs*', async (route) => {
@@ -72,6 +88,21 @@ test.describe('Research report, mode D (report-modes flag on, route-mocked)', ()
     for (const name of ['Why this result?', 'Metrics', 'AI interpretation', 'Sources']) {
       await expect(page.getByRole('heading', { level: 2, name })).toBeVisible();
     }
+
+    // The price chart: Relative first, Price draws the run's max drawdown.
+    const chart = page.getByRole('region', { name: 'Price · 21 sessions' });
+    await expect(chart.locator('path[data-series="MS"]')).toBeVisible();
+    await expect(chart.locator('path[data-series="SPY"]')).toBeVisible();
+    await expect(chart.locator('path[data-series="XLF"]')).toBeVisible();
+    const price = chart.getByRole('button', { name: 'Price', exact: true });
+    await price.click();
+    await expect(price).toHaveAttribute('aria-pressed', 'true');
+    await expect(chart.getByRole('button', { name: 'Relative' })).toHaveAttribute('aria-pressed', 'false');
+    await expect(chart.locator('[data-series="max-drawdown"]')).toBeVisible();
+    await expect(chart.getByText('Max drawdown −14.59%')).toBeVisible();
+    await chart.getByRole('button', { name: 'Relative' }).click();
+    await expect(chart.locator('[data-series="max-drawdown"]')).toHaveCount(0);
+
     const metrics = page.getByRole('region', { name: 'Metrics' });
     await expect(metrics.getByText('20-session return', { exact: true })).toBeVisible();
     await expect(page.getByRole('group', { name: 'Data quality' })).toBeVisible();
@@ -126,6 +157,11 @@ test.describe('Research report, mode D (report-modes flag on, route-mocked)', ()
     await expect(page.getByRole('heading', { level: 1, name: 'MSFT', exact: true })).toBeVisible();
     await expect(page.getByText('Historical run result')).toBeVisible();
     await expect(page.getByText(/Original as of/)).toBeVisible();
+    // No stored window: the chart says so, and every other panel is still there.
+    await expect(page.getByRole('region', { name: 'Price' }).getByText('No price data was saved for this run.')).toBeVisible();
+    for (const name of ['Why this result?', 'Metrics', 'AI interpretation', 'Sources']) {
+      await expect(page.getByRole('heading', { level: 2, name })).toBeVisible();
+    }
     expect(await uiCopy(page, msftInformationalRunV3)).not.toMatch(
       /\b(buy|sell|approved|rejected|recommend\w*)\b|confidence/i,
     );
