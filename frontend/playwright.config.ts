@@ -33,6 +33,8 @@ export default defineConfig({
         ...devices['Desktop Chrome'],
         channel: process.env.CI ? undefined : 'chrome',
         baseURL: 'http://localhost:5174',
+        // Real scrollbars take width, as they do for users; the fit checks must see them.
+        launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] },
       },
     },
   ],
