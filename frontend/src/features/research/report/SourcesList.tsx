@@ -111,7 +111,7 @@ export default function SourcesList({
                 aria-current={selected || undefined}
                 className={`border px-2 py-1.5 ${selected ? 'border-l-2 border-outline bg-surface-container-highest' : 'border-outline-variant/25'}`}
               >
-                <div className="flex items-center gap-1.5 font-label text-[10px] text-outline min-w-0">
+                <div className="flex flex-wrap items-center gap-x-1.5 font-label text-[10px] text-outline min-w-0">
                   <span aria-hidden="true" className={`material-symbols-outlined text-[13px] ${t.colour}`}>
                     {t.icon}
                   </span>

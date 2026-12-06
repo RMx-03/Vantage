@@ -185,7 +185,7 @@ function OwnerWorkspace({
   // Keyed on the route, not the loaded run, so opening a run never flashes the hero.
   if (reportModesEnabled() && runId) {
     return (
-      <div className="w-full px-6 flex flex-col gap-3">
+      <div className="w-full px-6 flex flex-col gap-3 has-[[data-report-fit]]:h-full has-[[data-report-fit]]:min-h-0">
         <ReportLoadBoundary resetKey={runId}>
           <Suspense fallback={loadingLine}>
             <FlaggedReport

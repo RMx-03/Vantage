@@ -134,9 +134,10 @@ export default function Terminal() {
         </aside>
 
         {/* Main Content Area */}
-        <main className="flex-1 overflow-y-auto [scrollbar-gutter:stable] w-full">
+        {/* A report that fits the screen (data-report-fit) takes main's full height under the banner. */}
+        <main className="flex-1 overflow-y-auto [scrollbar-gutter:stable] w-full has-[[data-report-fit]]:flex has-[[data-report-fit]]:flex-col">
           <VerificationBanner />
-          <div className="py-12 md:py-24">
+          <div className="py-12 md:py-24 has-[[data-report-fit]]:flex-1 has-[[data-report-fit]]:min-h-0 has-[[data-report-fit]]:py-4">
             <Outlet />
           </div>
         </main>

@@ -1,18 +1,11 @@
 import { useRef } from 'react';
-import type { ResearchRun } from '../../../../types/research';
 import { formatUtcDate } from '../../dateFormatters';
 import InterpretationBody from '../InterpretationBody';
 import MetricsTable from '../MetricsTable';
 import ReasonsList from '../ReasonsList';
 import ReportPanel from '../ReportPanel';
 import SourcesList from '../SourcesList';
-import type { useReportSelection } from '../useReportSelection';
-
-export interface LayoutProps {
-  run: ResearchRun;
-  previous: ResearchRun | null;
-  selection: ReturnType<typeof useReportSelection>;
-}
+import type { LayoutProps } from './types';
 
 /** Mode D: the panels one after another; the page scrolls inside `main` like today's report. */
 export default function StackedLayout({ run, previous, selection: s }: LayoutProps) {

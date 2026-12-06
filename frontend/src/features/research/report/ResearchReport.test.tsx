@@ -1,6 +1,6 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   msAbstained,
   msFailed,
@@ -9,17 +9,25 @@ import {
   msRunning,
   msftInformationalRunV3,
 } from '../../../test/fixtures';
+import { mockViewport } from '../../../test/mockViewport';
 import { expectResearchOnlyCopy } from '../../../test/researchOnlyCopy';
-import type { ResearchRun } from '../../../types/research';
+import type { ReportMode, ResearchRun } from '../../../types/research';
 import ResearchReport from './ResearchReport';
 
 const renderReport = (
   run: ResearchRun,
-  props: { history?: ResearchRun[]; historical?: boolean; exhausted?: boolean; onCheckAgain?: () => void } = {},
+  props: {
+    history?: ResearchRun[];
+    historical?: boolean;
+    exhausted?: boolean;
+    onCheckAgain?: () => void;
+    mode?: ReportMode;
+  } = {},
 ) =>
   render(
     <ResearchReport
       run={run}
+      mode={props.mode}
       history={props.history ?? []}
       historical={props.historical ?? false}
       exhausted={props.exhausted ?? false}
@@ -167,5 +175,123 @@ describe('ResearchReport (mode D, stacked)', () => {
   it('uses the singular for one source', () => {
     renderReport({ ...msReviewRunV3, sources: msReviewRunV3.sources.slice(0, 1) });
     expect(within(screen.getByRole('region', { name: 'Sources' })).getByText('1 item')).toBeInTheDocument();
+  });
+});
+
+describe('ResearchReport mode selection', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  });
+
+  const stackedHeadings = ['Why this result?', 'Metrics', 'AI interpretation', 'Sources'];
+  const h2s = () => screen.queryAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+
+  const expectWorkstation = () => {
+    // Reasons and metrics are panels; interpretation and sources share one tab set.
+    expect(h2s()).toEqual(['Why this result?', 'Metrics']);
+    const tabs = within(screen.getByRole('tablist', { name: 'Interpretation and sources' }));
+    expect(tabs.getAllByRole('tab')).toEqual([
+      tabs.getByRole('tab', { name: 'AI' }),
+      tabs.getByRole('tab', { name: `Sources ${msReviewRunV3.sources.length}` }),
+    ]);
+    expect(screen.getByRole('tabpanel')).toBeInTheDocument();
+  };
+
+  it('renders the Workstation when the viewport fits and the preference is A', () => {
+    mockViewport(1440, 900);
+    renderReport(msReviewRunV3);
+    expectWorkstation();
+  });
+
+  it('renders the Workstation for B and C preferences until those layouts exist', () => {
+    mockViewport(1440, 900);
+    localStorage.setItem('vantage:display', JSON.stringify({ mode: 'C' }));
+    renderReport(msReviewRunV3);
+    expectWorkstation();
+  });
+
+  it('stacks the panels when the preference is D', () => {
+    mockViewport(1440, 900);
+    localStorage.setItem('vantage:display', JSON.stringify({ mode: 'D' }));
+    renderReport(msReviewRunV3);
+    expect(h2s()).toEqual(stackedHeadings);
+  });
+
+  it('lets a prop override the saved preference without writing it', () => {
+    mockViewport(1440, 900);
+    renderReport(msReviewRunV3, { mode: 'D' });
+    expect(h2s()).toEqual(stackedHeadings);
+    expect(localStorage.getItem('vantage:display')).toBeNull();
+  });
+
+  it.each([
+    [1024, 768],
+    [1279, 900],
+    [1440, 699],
+  ])('stacks the panels at %i × %i whatever the preference', (w, h) => {
+    mockViewport(w, h);
+    renderReport(msReviewRunV3, { mode: 'A' });
+    expect(h2s()).toEqual(stackedHeadings);
+  });
+
+  it('keeps the selected reason, evidence and tab when the mode changes', async () => {
+    const vp = mockViewport(1440, 900);
+    renderReport(msReviewRunV3);
+    const cited = msReviewRunV3.interpretation!.evidence_ids[0];
+    const volatility = () =>
+      within(screen.getByRole('region', { name: 'Metrics' })).getByRole('button', {
+        name: /20-session annualized volatility/,
+      });
+
+    await userEvent.click(
+      within(screen.getByRole('region', { name: 'Why this result?' })).getByRole('button', {
+        name: /ELEVATED_VOLATILITY/,
+      }),
+    );
+    await userEvent.click(within(screen.getByRole('tabpanel')).getAllByRole('button')[0]);
+    expect(screen.getByRole('tab', { name: /Sources/ })).toHaveAttribute('aria-selected', 'true');
+    expect(document.querySelector(`[data-evidence-id="${cited}"]`)).toHaveAttribute('aria-current', 'true');
+    expect(volatility()).toHaveAttribute('aria-pressed', 'true');
+
+    act(() => vp.resize(1024, 768));
+    expect(h2s()).toEqual(stackedHeadings);
+    expect(volatility()).toHaveAttribute('aria-pressed', 'true');
+    expect(
+      within(screen.getByRole('region', { name: 'Sources' }))
+        .getAllByRole('listitem')
+        .find((li) => li.getAttribute('data-evidence-id') === cited),
+    ).toHaveAttribute('aria-current', 'true');
+
+    act(() => vp.resize(1440, 900));
+    expectWorkstation();
+    expect(screen.getByRole('tab', { name: /Sources/ })).toHaveAttribute('aria-selected', 'true');
+    expect(volatility()).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('moves Win and Δ prev into the row title below 1400 px wide', () => {
+    const vp = mockViewport(1280, 800);
+    renderReport(msReviewRunV3, { history: [msReviewRunV3, earlierMs] });
+    const metrics = () => screen.getByRole('region', { name: 'Metrics' });
+    const headers = () => [...metrics().querySelectorAll('thead th')].map((c) => c.textContent);
+    expect(headers()).toEqual(['Metric', 'Value', 'Q']);
+    const row = within(metrics()).getByRole('button', { name: /20-session annualized volatility/ }).closest('tr')!;
+    expect(row.title).toMatch(/window 20s · Δ prev /);
+
+    act(() => vp.resize(1440, 900));
+    expect(headers()).toEqual(['Metric', 'Value', 'Win', 'Q', 'Δ prev']);
+  });
+
+  it.each([
+    ['review', msReviewRunV3],
+    ['informational', msftInformationalRunV3],
+    ['insufficient data', msInsufficient],
+    ['abstained', msAbstained],
+    ['running', msRunning],
+    ['failed', msFailed],
+  ])('renders the %s state in the Workstation with research-only copy', (_name, run) => {
+    mockViewport(1440, 900);
+    const { container } = renderReport(run, { history: [earlierMs] });
+    expectResearchOnlyCopy(container, run);
   });
 });
