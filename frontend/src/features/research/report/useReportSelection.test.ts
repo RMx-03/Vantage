@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest';
+import {
+  initialSelection,
+  reportSelectionReducer as reduce,
+  resolveTab,
+  type EvidenceFacts,
+} from './useReportSelection';
+
+const news: EvidenceFacts = { sourceType: 'news', cited: false, reasonCodes: [] };
+
+describe('reportSelectionReducer', () => {
+  it('selectReason toggles', () => {
+    const on = reduce(initialSelection, { type: 'selectReason', code: 'ELEVATED_VOLATILITY' });
+    expect(on.reason).toBe('ELEVATED_VOLATILITY');
+    expect(reduce(on, { type: 'selectReason', code: 'ELEVATED_VOLATILITY' }).reason).toBeNull();
+  });
+
+  it('selectEvidence opens the sources tab', () => {
+    const s = reduce(initialSelection, { type: 'selectEvidence', id: 'ev1', facts: news });
+    expect(s).toMatchObject({ evidence: 'ev1', tab: 'sources', filter: 'all' });
+  });
+
+  it('selectEvidence keeps a filter that already shows the item', () => {
+    const s = reduce(
+      { ...initialSelection, filter: 'news' },
+      { type: 'selectEvidence', id: 'ev1', facts: news },
+    );
+    expect(s.filter).toBe('news');
+  });
+
+  it('selectEvidence clears a filter that would hide the item', () => {
+    for (const filter of ['filing', 'cited', 'reason:OTHER']) {
+      const s = reduce(
+        { ...initialSelection, filter },
+        { type: 'selectEvidence', id: 'ev1', facts: news },
+      );
+      expect(s.filter).toBe('all');
+    }
+  });
+
+  it('selectEvidence keeps a reason filter that links the item', () => {
+    const s = reduce(
+      { ...initialSelection, filter: 'reason:X' },
+      { type: 'selectEvidence', id: 'ev1', facts: { ...news, reasonCodes: ['X'] } },
+    );
+    expect(s.filter).toBe('reason:X');
+  });
+
+  it('setFilter accepts reason filters', () => {
+    expect(reduce(initialSelection, { type: 'setFilter', filter: 'reason:CODE' }).filter).toBe(
+      'reason:CODE',
+    );
+  });
+
+  it('setTab sets the requested tab', () => {
+    expect(reduce(initialSelection, { type: 'setTab', tab: 'sources' }).tab).toBe('sources');
+  });
+});
+
+describe('resolveTab', () => {
+  it('keeps an available tab', () => {
+    expect(resolveTab('sources', ['ai', 'sources'])).toBe('sources');
+  });
+
+  it('falls back to the first tab when the layout lacks it (mode B has no Sources)', () => {
+    expect(resolveTab('sources', ['ai', 'metrics'])).toBe('ai');
+  });
+});
