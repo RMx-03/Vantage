@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import type { ReasonSeverity, ResearchRun } from '../../../types/research';
 import { METRIC_GROUP_ORDER } from '../metricGroups';
 import { metricCells } from './metricCells';
@@ -27,12 +28,18 @@ export default function MetricsSheet({
   onSelectReason?: (code: string) => void;
 }) {
   const cells = metricCells(run, previous);
+  const firstSelected = useRef<HTMLDivElement>(null);
+  // The sheet may scroll on a short screen; bring the reason's first cell into view, as the table does.
+  useEffect(() => {
+    if (selectedReason) firstSelected.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [selectedReason]);
   if (cells.length === 0) {
     return <p className="p-3 text-sm text-outline">No quantitative metrics computed for this run.</p>;
   }
   const ordered = METRIC_GROUP_ORDER.flatMap(({ group }) => cells.filter((c) => c.group === group));
   const highlighted = new Set(run.reasons.find((r) => r.code === selectedReason)?.metric_keys ?? []);
   const perColumn = Math.ceil(ordered.length / COLUMNS);
+  const firstKey = ordered.find((c) => highlighted.has(c.key))?.key;
 
   return (
     <div>
@@ -44,11 +51,12 @@ export default function MetricsSheet({
               return (
                 <div
                   key={cell.key}
+                  ref={cell.key === firstKey ? firstSelected : undefined}
                   data-metric-key={cell.key}
                   title={cell.title}
                   className={`flex items-center justify-between gap-2 h-[22px] px-2 border-b border-outline-variant/15 ${cell.severity ? RULE[cell.severity] : ''} ${selected ? 'bg-surface-container-highest' : ''}`}
                 >
-                  <span className="min-w-0 truncate text-[11px] text-on-surface-variant">
+                  <span className="min-w-0 text-[11px] text-on-surface-variant">
                     <MetricLabel
                       cell={cell}
                       selected={selected}
@@ -67,7 +75,7 @@ export default function MetricsSheet({
           </div>
         ))}
       </div>
-      <MetricNotices cells={cells} className="flex flex-wrap gap-x-3 px-2 py-1" />
+      <MetricNotices cells={cells} oneLine />
     </div>
   );
 }

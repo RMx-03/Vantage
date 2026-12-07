@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import type { ReasonSeverity, ResearchMetric, ResearchRun } from '../../../types/research';
 import { QualityDot, SignedValue } from '../../../components/ui';
 import { qualityWord } from '../qualityStyles';
@@ -69,26 +70,26 @@ export function MetricLabel({
   selectedReason: string | null;
   onSelectReason?: (code: string) => void;
 }) {
+  // A flex row: only the text truncates, so a narrow column never cuts the severity icon.
   const label = (
-    <>
-      <span className={selected ? 'font-semibold' : ''}>{m?.label ?? key}</span>
+    <span className="flex min-w-0 items-center gap-1">
+      <span className={`truncate ${selected ? 'font-semibold' : ''}`}>{m?.label ?? key}</span>
       {severity && (
         <>
-          {' '}
-          <span aria-hidden="true" className={`material-symbols-outlined text-[11px] ${ICON[severity][1]}`}>
+          <span aria-hidden="true" className={`material-symbols-outlined shrink-0 text-[11px] ${ICON[severity][1]}`}>
             {ICON[severity][0]}
           </span>
-          <span className="sr-only">Flagged by {reasons.map((r) => r.code).join(', ')}</span>
+          <span className="sr-only">{` Flagged by ${reasons.map((r) => r.code).join(', ')}`}</span>
         </>
       )}
-    </>
+    </span>
   );
   return severity && onSelectReason ? (
     <button
       type="button"
       aria-pressed={selected}
       onClick={() => onSelectReason(selected && selectedReason ? selectedReason : reasons[0].code)}
-      className="w-full text-left truncate hover:underline"
+      className="block w-full text-left hover:underline"
     >
       {label}
     </button>
@@ -97,20 +98,30 @@ export function MetricLabel({
   );
 }
 
-/** The data notices the shown metrics need: FRED and Cboe attribution, and what volatility means. */
-export function MetricNotices({ cells, className = 'mt-2 space-y-0.5 px-2' }: { cells: MetricCell[]; className?: string }) {
+/**
+ * The data notices the shown metrics need: FRED and Cboe attribution, and what volatility means.
+ * `oneLine` (the sheet) keeps the attribution whole and truncates the volatility note, titled.
+ */
+export function MetricNotices({ cells, oneLine = false }: { cells: MetricCell[]; oneLine?: boolean }) {
   const macroValued = cells.some((c) => c.m && c.m.value !== null && c.group === 'macro');
   const hasVolatility = cells.some((c) => c.key.includes('volatility'));
   if (!macroValued && !hasVolatility) return null;
+  const keep = oneLine ? 'shrink-0' : '';
   return (
-    <div className={`${className} text-[10px] text-outline font-body`}>
+    <div
+      className={`text-[10px] text-outline font-body ${oneLine ? 'flex gap-x-3 whitespace-nowrap px-2 py-1' : 'mt-2 space-y-0.5 px-2'}`}
+    >
       {macroValued && (
         <>
-          <p>{FRED_NOTICE}</p>
-          <p>{CBOE_NOTICE}</p>
+          <p className={keep}>{FRED_NOTICE}</p>
+          <p className={keep}>{CBOE_NOTICE}</p>
         </>
       )}
-      {hasVolatility && <p className="italic">{VOLATILITY_NOTICE}</p>}
+      {hasVolatility && (
+        <p className={`italic ${oneLine ? 'min-w-0 truncate' : ''}`} title={oneLine ? VOLATILITY_NOTICE : undefined}>
+          {VOLATILITY_NOTICE}
+        </p>
+      )}
     </div>
   );
 }
@@ -136,6 +147,11 @@ export default function MetricsTable({
   const highlighted = new Set(run.reasons.find((r) => r.code === selectedReason)?.metric_keys ?? []);
   const showDelta = previous !== null && !narrow;
   const cells = metricCells(run, previous);
+  const firstSelected = useRef<HTMLTableRowElement>(null);
+  // A short panel may hide the rows a reason marks; bring the first into view, as Sources does.
+  useEffect(() => {
+    if (selectedReason) firstSelected.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [selectedReason]);
 
   const sections = METRIC_GROUP_ORDER.filter(({ group }) => !groups || groups.includes(group))
     .map(({ group, heading }) => ({ group, heading, items: cells.filter((c) => c.group === group) }))
@@ -146,6 +162,7 @@ export default function MetricsTable({
   }
 
   const columns = 3 + (narrow ? 0 : 1) + (showDelta ? 1 : 0);
+  const firstKey = sections.flatMap((s) => s.items).find((c) => highlighted.has(c.key))?.key;
 
   return (
     <div>
@@ -178,6 +195,7 @@ export default function MetricsTable({
               return (
                 <tr
                   key={key}
+                  ref={key === firstKey ? firstSelected : undefined}
                   title={title}
                   className={`border-b border-outline-variant/15 ${selected ? 'bg-surface-container-highest' : ''}`}
                 >

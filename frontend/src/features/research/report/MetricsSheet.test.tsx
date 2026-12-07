@@ -36,6 +36,42 @@ describe('MetricsSheet', () => {
     expect(cellOf('1-session return')).not.toHaveClass('border-l-2');
   });
 
+  it('keeps the severity icon outside the truncating label', () => {
+    render(<MetricsSheet run={msReviewRunV3} previous={null} selectedReason={null} onSelectReason={vi.fn()} />);
+    const text = screen.getByText('20-session annualized volatility');
+    const icon = within(cellOf('20-session annualized volatility')).getByText('warning');
+    expect(text).toHaveClass('truncate');
+    expect(text).not.toContainElement(icon);
+    expect(icon).toHaveClass('shrink-0');
+  });
+
+  it('scrolls the selected reason’s first cell into view', () => {
+    const scroll = vi.fn();
+    window.HTMLElement.prototype.scrollIntoView = scroll;
+    try {
+      const { rerender } = render(<MetricsSheet run={msReviewRunV3} previous={null} selectedReason={null} />);
+      expect(scroll).not.toHaveBeenCalled();
+      rerender(<MetricsSheet run={msReviewRunV3} previous={null} selectedReason="ELEVATED_VOLATILITY" />);
+      expect(scroll).toHaveBeenCalledWith({ block: 'nearest' });
+      expect(scroll.mock.contexts.at(-1)).toBe(cellOf('20-session annualized volatility'));
+    } finally {
+      // @ts-expect-error jsdom has no scrollIntoView; restore that
+      delete window.HTMLElement.prototype.scrollIntoView;
+    }
+  });
+
+  it('keeps the notices on one line: the FRED and Cboe attribution whole, the volatility note with its title', () => {
+    render(<MetricsSheet run={msReviewRunV3} previous={null} selectedReason={null} />);
+    const fred = screen.getByText(/uses the FRED® API/);
+    const line = fred.parentElement!;
+    expect(line).toHaveClass('whitespace-nowrap');
+    expect(fred).toHaveClass('shrink-0');
+    expect(screen.getByText('VIX close: © Cboe, via FRED.')).toHaveClass('shrink-0');
+    const vol = screen.getByText(/not portfolio risk/);
+    expect(vol).toHaveClass('truncate');
+    expect(vol).toHaveAttribute('title', vol.textContent);
+  });
+
   it('shows a quality dot, and the quality in words when it is not fresh', () => {
     render(<MetricsSheet run={msInsufficient} previous={null} selectedReason={null} />);
     const partial = cellOf('20-session return');
