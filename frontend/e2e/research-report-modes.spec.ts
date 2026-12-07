@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { msReviewRunV3, msftInformationalRunV3 } from '../src/test/fixtures';
-import { priceWindowFixture } from '../src/test/priceBars';
+import { msftPriceWindowFixture, priceWindowFixture } from '../src/test/priceBars';
 import { mockAuth } from './authMocks';
 
 // Runs only in the `report-modes` project: a dev server on :5174 with the flag on.
@@ -187,6 +187,16 @@ async function installFinishedRuns(page: Page) {
       ),
     }),
   );
+  // Each run's own stored window, so the fit is measured with the chart drawn.
+  await page.route('**/api/v1/research-runs/*/price-window', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(
+        route.request().url().includes(msftInformationalRunV3.run_id) ? msftPriceWindowFixture : priceWindowFixture,
+      ),
+    }),
+  );
 }
 
 /**
@@ -234,7 +244,17 @@ test.describe('Research report, mode A (fits one screen)', () => {
         });
         await expect(page.getByRole('region', { name: 'Why this result?' })).toBeVisible();
         await expect(page.getByRole('region', { name: 'Metrics' })).toBeVisible();
+        const chart = page.getByRole('region', { name: 'Price · 21 sessions' });
+        await expect(chart.locator(`path[data-series="${run.symbol}"]`)).toBeVisible();
         await page.evaluate(() => document.fonts.ready);
+        const svg = await chart.locator('svg[role="group"]').boundingBox();
+        const panels = await page.evaluate(() =>
+          ['Price · 21 sessions', 'Why this result?'].map((name) => {
+            const h2 = [...document.querySelectorAll('h2')].find((h) => h.textContent === name)!;
+            return `${name} ${Math.round(h2.closest('section')!.getBoundingClientRect().height)}px`;
+          }),
+        );
+        info.annotations.push({ type: 'chart', description: `svg ${svg?.width}×${svg?.height}; ${panels.join('; ')}` });
 
         for (const name of ['AI', `Sources ${run.sources.length}`]) {
           const tab = page.getByRole('tab', { name, exact: true });

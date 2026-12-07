@@ -3,8 +3,8 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, getPriceWindow } from '../../../api/researchRuns';
-import { msReviewRunV3 } from '../../../test/fixtures';
-import { priceWindowFixture } from '../../../test/priceBars';
+import { msReviewRunV3, msftInformationalRunV3 } from '../../../test/fixtures';
+import { msftPriceWindowFixture, priceWindowFixture } from '../../../test/priceBars';
 import type { PriceWindow, ResearchRun } from '../../../types/research';
 import { evidenceFacts } from './evidence';
 import PriceWindowPanel from './PriceWindowPanel';
@@ -77,6 +77,17 @@ describe('PriceWindowPanel', () => {
     expect(segment!.getAttribute('data-from')).toBe('2026-11-04');
     expect(segment!.getAttribute('data-to')).toBe('2026-11-20');
     expect(within(region).getAllByText(/Max drawdown −14\.59%/).length).toBeGreaterThan(0);
+  });
+
+  it('matches the MSFT run’s max_drawdown_20 from its own stored window', async () => {
+    fetchWindow.mockResolvedValue(msftPriceWindowFixture);
+    renderPanel(msftInformationalRunV3);
+    const region = await loaded();
+    await userEvent.click(within(region).getByRole('button', { name: 'Price' }));
+    const drawn = Number(region.querySelector('[data-series="max-drawdown"]')!.getAttribute('data-value'));
+    const metric = msftInformationalRunV3.metrics.find((m) => m.key === 'max_drawdown_20')!.value!;
+    expect(Math.abs(drawn * 100 - metric * 100)).toBeLessThan(0.01);
+    expect(fetchWindow).toHaveBeenCalledWith(msftInformationalRunV3.run_id);
   });
 
   it('leaves a gap where a context close is missing, never a bridge', async () => {
