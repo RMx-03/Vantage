@@ -274,3 +274,126 @@ test.describe('Research report, mode A (fits one screen)', () => {
     }
   }
 });
+
+const MODES = {
+  B: { name: 'Quadrants', tabs: ['Why this result?', 'AI'] },
+  C: { name: 'Snapshot sheet', tabs: ['Why', 'AI', 'Sources'] },
+} as const;
+
+for (const [mode, { name: modeName, tabs }] of Object.entries(MODES)) {
+  test.describe(`Research report, mode ${mode} (${modeName}, fits one screen)`, () => {
+    for (const [width, height] of [
+      [1440, 900],
+      [1280, 800],
+      [1280, 700],
+    ]) {
+      for (const [state, run] of [
+        ['review', msReviewRunV3],
+        ['informational', msftInformationalRunV3],
+      ] as const) {
+        test(`${run.symbol} ${state} fits ${width} × ${height} with no overflow in any tab`, async ({ page }, info) => {
+          await page.setViewportSize({ width, height });
+          await page.addInitScript(
+            (m) => localStorage.setItem('vantage:display', JSON.stringify({ direction: 'greenred', mode: m })),
+            mode,
+          );
+          await installFinishedRuns(page);
+          await page.goto(`/app/research/${run.run_id}`);
+
+          await expect(page.getByRole('heading', { level: 1, name: run.symbol, exact: true })).toBeVisible({
+            timeout: 15_000,
+          });
+          await expect(page.getByRole('button', { name: modeName, exact: true })).toHaveAttribute('aria-pressed', 'true');
+          const chart = page.getByRole('region', { name: 'Price · 21 sessions' });
+          await expect(chart.locator(`path[data-series="${run.symbol}"]`)).toBeVisible();
+          await page.evaluate(() => document.fonts.ready);
+          const svg = await chart.locator('svg[role="group"]').boundingBox();
+          // The chart draws at least 100 px tall; a shorter box clips its bottom (volume and dates).
+          const chartBox = await chart.locator('svg[role="group"]').evaluate((el) => el.parentElement!.clientHeight);
+          info.annotations.push({ type: 'chart', description: `svg ${svg?.width}×${svg?.height}; box ${chartBox}px` });
+          if (height > 700 || mode === 'B') expect(chartBox, 'chart box').toBeGreaterThanOrEqual(svg!.height);
+
+          if (mode === 'B') {
+            await expect(page.getByRole('region', { name: 'Metrics' }).getByRole('table')).toHaveCount(2);
+            await expect(page.getByRole('region', { name: 'Sources' })).toBeVisible();
+          } else {
+            await expect(page.getByRole('region', { name: 'Metrics snapshot' })).toBeVisible();
+          }
+
+          for (const tabName of tabs.map((t) => (t === 'Sources' ? `Sources ${run.sources.length}` : t))) {
+            const tab = page.getByRole('tab', { name: tabName, exact: true });
+            await tab.click();
+            await expect(tab).toHaveAttribute('aria-selected', 'true');
+            const fit = await measureFit(page);
+            info.annotations.push({ type: 'fit', description: `${tabName}: ${JSON.stringify(fit)}` });
+            expect(fit.page, `${tabName}: page scroll`).toBeLessThanOrEqual(0);
+            expect(fit.main, `${tabName}: main scroll`).toBeLessThanOrEqual(0);
+            expect(fit.horizontal, `${tabName}: horizontal overflow`).toEqual([]);
+            expect(fit.headline, `${tabName}: headline cells`).toEqual([]);
+          }
+
+          await page.getByRole('tab', { name: tabs[0], exact: true }).click();
+          await page.screenshot({ path: info.outputPath(`${mode}-${state}-${width}x${height}.png`) });
+        });
+      }
+    }
+  });
+}
+
+test.describe('Research report, header mode buttons', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test('switch the mode for the session by mouse and keyboard, keeping the selection', async ({ page }) => {
+    await installFinishedRuns(page);
+    await page.goto(`/app/research/${msReviewRunV3.run_id}`);
+    await expect(page.getByRole('heading', { level: 1, name: 'MS', exact: true })).toBeVisible({ timeout: 15_000 });
+
+    const modes = page.getByRole('group', { name: 'Report mode' });
+    const pressed = modes.getByRole('button', { pressed: true });
+    await expect(pressed).toHaveAccessibleName('Workstation');
+
+    // Select a reason in A; its metric row stays marked in every mode.
+    await page
+      .getByRole('region', { name: 'Why this result?' })
+      .getByRole('button', { name: /ELEVATED_VOLATILITY/ })
+      .click();
+    const flagged = page.getByRole('button', { name: /20-session annualized volatility/ });
+    await expect(flagged).toHaveAttribute('aria-pressed', 'true');
+
+    await modes.getByRole('button', { name: 'Quadrants' }).click();
+    await expect(pressed).toHaveAccessibleName('Quadrants');
+    await expect(page.getByRole('tablist', { name: 'Reasons and interpretation' })).toBeVisible();
+    await expect(flagged).toHaveAttribute('aria-pressed', 'true');
+
+    // Evidence chosen from the AI tab marks its item in the Sources quadrant; the AI tab stays open.
+    await page.getByRole('tab', { name: 'AI', exact: true }).click();
+    const cited = msReviewRunV3.interpretation!.evidence_ids[0];
+    await page.getByRole('tabpanel').getByRole('button').first().click();
+    await expect(page.getByRole('region', { name: 'Sources' }).locator(`[data-evidence-id="${cited}"]`)).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
+    await expect(page.getByRole('tab', { name: 'AI', exact: true })).toHaveAttribute('aria-selected', 'true');
+
+    await modes.getByRole('button', { name: 'Snapshot sheet' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(pressed).toHaveAccessibleName('Snapshot sheet');
+    await expect(page.getByRole('region', { name: 'Metrics snapshot' })).toBeVisible();
+    await expect(flagged).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('tab', { name: `Sources ${msReviewRunV3.sources.length}` }).click();
+    await expect(page.locator(`[data-evidence-id="${cited}"]`)).toHaveAttribute('aria-current', 'true');
+
+    await modes.getByRole('button', { name: 'Stacked' }).click();
+    await expect(pressed).toHaveAccessibleName('Stacked');
+    await expect(page.getByRole('region', { name: 'AI interpretation' })).toBeVisible();
+    await expect(flagged).toHaveAttribute('aria-pressed', 'true');
+
+    // The session choice is never saved.
+    expect(await page.evaluate(() => localStorage.getItem('vantage:display'))).toBeNull();
+
+    // Below 1280 × 700 every mode stacks, and the buttons say why they are off.
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await expect(page.getByText('Stacked below 1280 × 700')).toBeVisible();
+    await expect(modes.getByRole('button', { name: 'Quadrants' })).toBeDisabled();
+  });
+});
