@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderWithRouter } from '../test/renderWithRouter';
 import { mockViewport } from '../test/mockViewport';
 import { msReviewRunV3 } from '../test/fixtures';
+import { priceWindowFixture } from '../test/priceBars';
 import ResearchReport from '../features/research/report/ResearchReport';
 import UserSettingsPanel from './UserSettingsPanel';
 
@@ -13,6 +14,12 @@ vi.mock('../context/AuthContext', () => ({
     user: { id: 'user-1', email: 'operator@example.com' },
     signOut: vi.fn(),
   }),
+}));
+
+// The report's price chart asks for the run's stored window.
+vi.mock('../api/researchRuns', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api/researchRuns')>()),
+  getPriceWindow: vi.fn(async () => priceWindowFixture),
 }));
 
 vi.mock('../features/research/ResearchHistory', () => ({
@@ -100,7 +107,9 @@ describe('UserSettingsPanel › Display (report-modes flag on)', () => {
 
     const report = () =>
       render(
-        <ResearchReport run={msReviewRunV3} history={[]} historical={false} exhausted={false} onCheckAgain={vi.fn()} />,
+        <QueryClientProvider client={new QueryClient()}>
+          <ResearchReport run={msReviewRunV3} history={[]} historical={false} exhausted={false} onCheckAgain={vi.fn()} />
+        </QueryClientProvider>,
       );
     const first = report();
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
