@@ -55,8 +55,12 @@ describe('reportSelectionReducer', () => {
 
   it('setFilter on any other filter keeps the current tab', () => {
     for (const filter of ['all', 'cited', 'news', 'filing', 'insider_transaction']) {
-      expect(reduce(initialSelection, { type: 'setFilter', filter }).tab).toBe('ai');
+      expect(reduce(initialSelection, { type: 'setFilter', filter }).tab).toBe(initialSelection.tab);
     }
+  });
+
+  it('starts on the reasons tab, which a layout without one resolves to its first tab', () => {
+    expect(initialSelection.tab).toBe('why');
   });
 
   it('setFilter accepts reason filters', () => {

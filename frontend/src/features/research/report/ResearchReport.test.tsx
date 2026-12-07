@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useState, type ComponentProps } from 'react';
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -22,6 +23,12 @@ vi.mock('../../../api/researchRuns', async (importOriginal) => ({
   getPriceWindow: vi.fn(async () => priceWindowFixture),
 }));
 
+/** ResearchReport with its caller's session mode, as ResearchWorkspace holds it. */
+function Harness({ mode: initial, ...props }: Omit<ComponentProps<typeof ResearchReport>, 'onModeChange'>) {
+  const [mode, setMode] = useState(initial);
+  return <ResearchReport {...props} mode={mode} onModeChange={setMode} />;
+}
+
 const renderReport = (
   run: ResearchRun,
   props: {
@@ -34,7 +41,7 @@ const renderReport = (
 ) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ResearchReport
+      <Harness
         run={run}
         mode={props.mode}
         history={props.history ?? []}
@@ -274,11 +281,15 @@ describe('ResearchReport mode selection', () => {
     expect(chart.compareDocumentPosition(why) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('renders the Workstation for B and C preferences until those layouts exist', () => {
+  it('renders the Quadrants for a B preference and the Snapshot sheet for C', () => {
     mockViewport(1440, 900);
+    localStorage.setItem('vantage:display', JSON.stringify({ mode: 'B' }));
+    const { unmount } = renderReport(msReviewRunV3);
+    expect(h2s()).toEqual(['Price', 'Metrics', 'Sources']);
+    unmount();
     localStorage.setItem('vantage:display', JSON.stringify({ mode: 'C' }));
     renderReport(msReviewRunV3);
-    expectWorkstation();
+    expect(h2s()).toEqual(['Metrics snapshot', 'Price']);
   });
 
   it('stacks the panels when the preference is D', () => {
@@ -363,5 +374,227 @@ describe('ResearchReport mode selection', () => {
     mockViewport(1440, 900);
     const { container } = renderReport(run, { history: [earlierMs] });
     expectResearchOnlyCopy(container, run);
+  });
+});
+
+describe('ResearchReport mode B (Quadrants)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const tablist = () => screen.getByRole('tablist', { name: 'Reasons and interpretation' });
+  const sourcesQuadrant = () => screen.getByRole('region', { name: 'Sources' });
+
+  it('splits the metrics into two narrow tables and gives Sources its own quadrant', () => {
+    mockViewport(1440, 900);
+    renderReport(msReviewRunV3, { mode: 'B', history: [msReviewRunV3, earlierMs] });
+    expect(within(tablist()).getAllByRole('tab')).toEqual([
+      within(tablist()).getByRole('tab', { name: 'Why this result?' }),
+      within(tablist()).getByRole('tab', { name: 'AI' }),
+    ]);
+
+    const tables = within(screen.getByRole('region', { name: 'Metrics' })).getAllByRole('table');
+    expect(tables).toHaveLength(2);
+    const groups = (t: HTMLElement) => [...t.querySelectorAll('th[scope="colgroup"]')].map((c) => c.textContent);
+    expect(groups(tables[0])).toEqual(['Price', 'Relative']);
+    expect(groups(tables[1])).toEqual(['Fundamentals', 'Macro', 'Evidence and checks']);
+    // Narrow: Win and Δ prev live in the row title, even at 1440 px.
+    for (const t of tables) {
+      expect([...t.querySelectorAll('thead th')].map((c) => c.textContent)).toEqual(['Metric', 'Value', 'Q']);
+    }
+    const rows = tables.flatMap((t) => [...t.querySelectorAll('tbody tr[title]')]);
+    expect(rows).toHaveLength(msReviewRunV3.metrics.length);
+
+    expect(within(sourcesQuadrant()).getAllByRole('listitem').length).toBeGreaterThan(0);
+  });
+
+  it('marks selected evidence in the Sources quadrant and keeps the AI tab open', async () => {
+    mockViewport(1440, 900);
+    renderReport(msReviewRunV3, { mode: 'B' });
+    expect(within(tablist()).getByRole('tab', { name: 'Why this result?' })).toHaveAttribute('aria-selected', 'true');
+
+    await userEvent.click(within(tablist()).getByRole('tab', { name: 'AI' }));
+    const cited = msReviewRunV3.interpretation!.evidence_ids[0];
+    await userEvent.click(within(screen.getByRole('tabpanel')).getAllByRole('button')[0]);
+
+    expect(within(tablist()).getByRole('tab', { name: 'AI' })).toHaveAttribute('aria-selected', 'true');
+    const item = sourcesQuadrant().querySelector(`[data-evidence-id="${cited}"]`);
+    expect(item).toHaveAttribute('aria-current', 'true');
+    expect(item).toHaveClass('bg-surface-container-highest');
+  });
+
+  it('marks a chart marker’s source in the quadrant, and a reason filters it, without a Sources tab', async () => {
+    mockViewport(1440, 900);
+    renderReport(msReviewRunV3, { mode: 'B' });
+    const chart = screen.getByRole('region', { name: /^Price/ });
+    await userEvent.click(await within(chart).findByRole('button', { name: '1 SEC filing on Nov 20' }));
+    const filing = msReviewRunV3.sources.find(
+      (s) => s.source_type === 'filing' && s.event_time?.startsWith('2026-11-20'),
+    )!;
+    expect(sourcesQuadrant().querySelector(`[data-evidence-id="${filing.evidence_id}"]`)).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
+    expect(within(tablist()).getByRole('tab', { name: 'Why this result?' })).toHaveAttribute('aria-selected', 'true');
+
+    await userEvent.click(within(screen.getByRole('tabpanel')).getByRole('button', { name: /linked sources/ }));
+    expect(within(sourcesQuadrant()).getByText(/Showing evidence for NEGATIVE_NEWS_SENTIMENT/)).toBeInTheDocument();
+    expect(within(tablist()).getByRole('tab', { name: 'Why this result?' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('marks a selected reason’s rows in the split tables', async () => {
+    mockViewport(1440, 900);
+    renderReport(msReviewRunV3, { mode: 'B' });
+    const row = within(screen.getByRole('region', { name: 'Metrics' })).getByRole('button', {
+      name: /20-session annualized volatility/,
+    });
+    await userEvent.click(within(screen.getByRole('tabpanel')).getByRole('button', { name: /ELEVATED_VOLATILITY/ }));
+    expect(row).toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
+describe('ResearchReport mode C (Snapshot sheet)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('puts the metrics sheet above the chart and a Why, AI and Sources tab set', () => {
+    mockViewport(1440, 900);
+    renderReport(msReviewRunV3, { mode: 'C' });
+    const sheet = screen.getByRole('region', { name: 'Metrics snapshot' });
+    const chart = screen.getByRole('region', { name: /^Price/ });
+    expect(sheet.compareDocumentPosition(chart) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const tabs = within(screen.getByRole('tablist', { name: 'Reasons, interpretation and sources' }));
+    expect(tabs.getAllByRole('tab')).toEqual([
+      tabs.getByRole('tab', { name: 'Why' }),
+      tabs.getByRole('tab', { name: 'AI' }),
+      tabs.getByRole('tab', { name: `Sources ${msReviewRunV3.sources.length}` }),
+    ]);
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  it('marks a selected reason’s cells in the sheet', async () => {
+    mockViewport(1440, 900);
+    renderReport(msReviewRunV3, { mode: 'C' });
+    const cell = within(screen.getByRole('region', { name: 'Metrics snapshot' })).getByRole('button', {
+      name: /20-session annualized volatility/,
+    });
+    expect(cell).toHaveAttribute('aria-pressed', 'false');
+    await userEvent.click(within(screen.getByRole('tabpanel')).getByRole('button', { name: /ELEVATED_VOLATILITY/ }));
+    expect(cell).toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
+describe('ResearchReport mode buttons', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  });
+
+  const group = () => screen.getByRole('group', { name: 'Report mode' });
+  const pressed = () =>
+    within(group())
+      .getAllByRole('button')
+      .filter((b) => b.getAttribute('aria-pressed') === 'true')
+      .map((b) => b.getAttribute('aria-label'));
+
+  it('switches the mode for the session by mouse and keyboard, never saving it', async () => {
+    mockViewport(1440, 900);
+    localStorage.setItem('vantage:display', JSON.stringify({ direction: 'greenred', mode: 'A' }));
+    renderReport(msReviewRunV3);
+    expect(within(group()).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Workstation',
+      'Quadrants',
+      'Snapshot sheet',
+      'Stacked',
+    ]);
+    expect(pressed()).toEqual(['Workstation']);
+
+    await userEvent.click(within(group()).getByRole('button', { name: 'Quadrants' }));
+    expect(pressed()).toEqual(['Quadrants']);
+    expect(screen.getByRole('tablist', { name: 'Reasons and interpretation' })).toBeInTheDocument();
+
+    within(group()).getByRole('button', { name: 'Snapshot sheet' }).focus();
+    await userEvent.keyboard('{Enter}');
+    expect(pressed()).toEqual(['Snapshot sheet']);
+    expect(screen.getByRole('region', { name: 'Metrics snapshot' })).toBeInTheDocument();
+
+    await userEvent.keyboard('{Tab} ');
+    expect(pressed()).toEqual(['Stacked']);
+    expect(screen.getByRole('region', { name: 'AI interpretation' })).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem('vantage:display')!)).toEqual({ direction: 'greenred', mode: 'A' });
+  });
+
+  it('keeps the reason, evidence, filter and tab across every mode', async () => {
+    mockViewport(1440, 900);
+    renderReport(msReviewRunV3);
+    const cited = msReviewRunV3.interpretation!.evidence_ids[0];
+    const to = (name: string) => userEvent.click(within(group()).getByRole('button', { name }));
+    const flagged = () =>
+      screen.getByRole('button', { name: /20-session annualized volatility/ });
+    const expectKept = (tab: string) => {
+      expect(flagged()).toHaveAttribute('aria-pressed', 'true');
+      expect(document.querySelector(`[data-evidence-id="${cited}"]`)).toHaveAttribute('aria-current', 'true');
+      expect(screen.getByRole('button', { name: /^Cited / })).toHaveAttribute('aria-pressed', 'true');
+      if (tab) expect(screen.getByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true');
+    };
+
+    await userEvent.click(
+      within(screen.getByRole('region', { name: 'Why this result?' })).getByRole('button', {
+        name: /ELEVATED_VOLATILITY/,
+      }),
+    );
+    await userEvent.click(within(screen.getByRole('tabpanel')).getAllByRole('button')[0]);
+    await userEvent.click(screen.getByRole('button', { name: /^Cited / }));
+    const sources = `Sources ${msReviewRunV3.sources.length}`;
+    expectKept(sources);
+
+    await to('Quadrants');
+    // B has no Sources tab: it shows its first tab, and its Sources quadrant keeps the state.
+    expectKept('Why this result?');
+    await to('Snapshot sheet');
+    expectKept(sources);
+    await to('Stacked');
+    expectKept('');
+    await to('Workstation');
+    expectKept(sources);
+  });
+
+  it('disables the buttons below 1280 × 700, with Stacked pressed and the reason shown', () => {
+    mockViewport(1024, 768);
+    renderReport(msReviewRunV3, { mode: 'B' });
+    expect(pressed()).toEqual(['Stacked']);
+    for (const b of within(group()).getAllByRole('button')) expect(b).toBeDisabled();
+    expect(group()).toHaveAccessibleDescription('Stacked below 1280 × 700');
+    expect(screen.getByText('Stacked below 1280 × 700')).toBeVisible();
+  });
+});
+
+describe('ResearchReport state matrix', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  const states: [string, ResearchRun][] = [
+    ['informational MSFT', msftInformationalRunV3],
+    ['review MS', msReviewRunV3],
+    ['insufficient data', msInsufficient],
+    ['abstained', msAbstained],
+    ['running', msRunning],
+    ['failed', msFailed],
+  ];
+  const cases = states.flatMap(([name, run]) => (['A', 'B', 'C', 'D'] as const).map((mode) => [name, mode, run] as const));
+
+  it.each(cases)('renders %s in mode %s with no console errors or warnings', async (_name, mode, run) => {
+    const error = vi.spyOn(console, 'error');
+    const warn = vi.spyOn(console, 'warn');
+    mockViewport(1440, 900);
+    const { container } = renderReport(run, { mode, history: [earlierMs] });
+    if (run.workflow_status === 'succeeded') {
+      await within(screen.getByRole('region', { name: /^Price/ })).findByRole('group', { name: 'Chart mode' });
+    }
+    expect(within(screen.getByRole('group', { name: 'Report mode' })).getByRole('button', { pressed: true })).toHaveAccessibleName(
+      { A: 'Workstation', B: 'Quadrants', C: 'Snapshot sheet', D: 'Stacked' }[mode],
+    );
+    expectResearchOnlyCopy(container, run);
+    expect(error).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
   });
 });

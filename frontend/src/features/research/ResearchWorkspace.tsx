@@ -9,7 +9,7 @@ import { useMutation, useQuery, useQueryClient, useInfiniteQuery } from '@tansta
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import { createResearchRun, listResearchRuns, getResearchRun } from '../../api/researchRuns';
 import { useAuth } from '../../context/AuthContext';
-import type { ResearchRun } from '../../types/research';
+import type { ReportMode, ResearchRun } from '../../types/research';
 import ResearchResult from './ResearchResult';
 import RunningPanel from './RunningPanel';
 import { isPollingExhausted, runPollInterval } from './runPolling';
@@ -77,6 +77,8 @@ function OwnerWorkspace({
   const { runId } = useParams<{ runId?: string }>();
   const [liveRunId, setLiveRunId] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
+  // The report's mode for this session: it outlives each run's report and is never saved.
+  const [reportMode, setReportMode] = useState<ReportMode>();
 
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -207,6 +209,8 @@ function OwnerWorkspace({
                       historical: isHistorical,
                       exhausted: isPollingExhausted(selectedRun, routeUpdateCount),
                       onCheckAgain: () => void refetchRouteRun(),
+                      mode: reportMode,
+                      onModeChange: setReportMode,
                     }
                   : null
               }

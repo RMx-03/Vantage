@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -10,6 +10,7 @@ import { historicalRun, informationalRun } from '../../test/fixtures';
 import { msReviewRunV3, msRunning, msftInformationalRunV3 } from '../../test/fixtures';
 
 import { renderWithRouter } from '../../test/renderWithRouter';
+import { mockViewport } from '../../test/mockViewport';
 import { Route, Routes } from 'react-router-dom';
 
 const mockNavigate = vi.fn();
@@ -905,6 +906,39 @@ describe('ResearchWorkspace report modes flag', () => {
     vi.mocked(api.getResearchRun).mockResolvedValue(msReviewRunV3);
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('region', { name: 'Metrics' })).toBeInTheDocument();
+  });
+
+  it('keeps the session mode when another run opens, and a fresh mount reads the saved one', async () => {
+    vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
+    mockViewport(1440, 900);
+    localStorage.setItem('vantage:display', JSON.stringify({ direction: 'greenred', mode: 'C' }));
+    vi.mocked(api.getResearchRun).mockImplementation(async (id: string) =>
+      id === msftInformationalRunV3.run_id ? msftInformationalRunV3 : msReviewRunV3,
+    );
+    const pressedMode = () =>
+      within(screen.getByRole('group', { name: 'Report mode' })).getByRole('button', { pressed: true });
+    try {
+      const view = openRun();
+      await screen.findByRole('heading', { level: 1, name: 'MS' });
+      expect(pressedMode()).toHaveAccessibleName('Snapshot sheet');
+      await userEvent.click(screen.getByRole('button', { name: 'Quadrants' }));
+      expect(pressedMode()).toHaveAccessibleName('Quadrants');
+
+      await userEvent.click(screen.getByRole('button', { name: 'View History' }));
+      await userEvent.click(await screen.findByRole('link', { name: /MSFT/ }));
+      await screen.findByRole('heading', { level: 1, name: 'MSFT' });
+      expect(pressedMode()).toHaveAccessibleName('Quadrants');
+      expect(screen.getByRole('tablist', { name: 'Reasons and interpretation' })).toBeInTheDocument();
+      expect(JSON.parse(localStorage.getItem('vantage:display')!).mode).toBe('C');
+
+      view.unmount();
+      openRun();
+      await screen.findByRole('heading', { level: 1, name: 'MS' });
+      expect(pressedMode()).toHaveAccessibleName('Snapshot sheet');
+    } finally {
+      vi.unstubAllGlobals();
+      localStorage.clear();
+    }
   });
 
   it('keeps the running panel for a running run while the flag is on', async () => {

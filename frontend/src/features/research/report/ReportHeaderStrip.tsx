@@ -1,4 +1,5 @@
-import type { DataQuality, ProviderRole, ResearchRun } from '../../../types/research';
+import { useId } from 'react';
+import type { DataQuality, ProviderRole, ReportMode, ResearchRun } from '../../../types/research';
 import { CopyButton, QualityDot, SignedValue, StatusChip } from '../../../components/ui';
 import { qualityWord } from '../qualityStyles';
 import { formatUtcDate } from '../dateFormatters';
@@ -27,6 +28,58 @@ const ROLES: [name: string, key: keyof DataQuality, providerRole: ProviderRole |
   ['X-check', 'crosscheck', 'crosscheck'],
   ['Model', 'model', null],
 ];
+
+const MODES: [mode: ReportMode, icon: string, name: string][] = [
+  ['A', 'view_column', 'Workstation'],
+  ['B', 'grid_view', 'Quadrants'],
+  ['C', 'table_rows', 'Snapshot sheet'],
+  ['D', 'view_agenda', 'Stacked'],
+];
+
+/** Switches the report mode for the session. Below 1280 × 700 every mode stacks, so they are disabled. */
+function ModeButtons({
+  mode,
+  fits,
+  onModeChange,
+}: {
+  mode: ReportMode;
+  fits: boolean;
+  onModeChange: (mode: ReportMode) => void;
+}) {
+  const reasonId = useId();
+  return (
+    <div className="flex items-center gap-1.5">
+      <div
+        role="group"
+        aria-label="Report mode"
+        aria-describedby={fits ? undefined : reasonId}
+        className="flex border border-outline-variant/40"
+      >
+        {MODES.map(([m, icon, name]) => (
+          <button
+            key={m}
+            type="button"
+            aria-label={name}
+            title={`${m} · ${name}`}
+            aria-pressed={mode === m}
+            disabled={!fits}
+            onClick={() => onModeChange(m)}
+            className={`p-1 disabled:opacity-60 ${mode === m ? 'bg-surface-container-highest text-on-surface' : 'text-outline hover:text-on-surface'}`}
+          >
+            <span aria-hidden="true" className="material-symbols-outlined text-[15px] leading-none block">
+              {icon}
+            </span>
+          </button>
+        ))}
+      </div>
+      {!fits && (
+        <span id={reasonId} className="font-label text-[10px] text-outline whitespace-nowrap">
+          Stacked below 1280 × 700
+        </span>
+      )}
+    </div>
+  );
+}
 
 const muted = (text: string) => <span className="text-outline font-body font-normal text-[11px]">{text}</span>;
 
@@ -81,10 +134,17 @@ export default function ReportHeaderStrip({
   run,
   historical = false,
   onOpenReceipt,
+  mode = 'D',
+  fits = false,
+  onModeChange,
 }: {
   run: ResearchRun;
   historical?: boolean;
   onOpenReceipt: () => void;
+  /** The mode on screen; the buttons show only when the caller can switch it. */
+  mode?: ReportMode;
+  fits?: boolean;
+  onModeChange?: (mode: ReportMode) => void;
 }) {
   const running = run.workflow_status === 'running';
   const failed = run.workflow_status === 'failed';
@@ -119,6 +179,7 @@ export default function ReportHeaderStrip({
           value={`${window.location.origin}/app/research/${run.run_id}`}
           label="Copy link to this run"
         />
+        {onModeChange && <ModeButtons mode={mode} fits={fits} onModeChange={onModeChange} />}
         <button
           type="button"
           onClick={onOpenReceipt}
