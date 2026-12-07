@@ -198,8 +198,11 @@ function PriceChart({
   const hi = Math.max(...shown);
   const pad = (hi - lo) * 0.08 || Math.abs(hi) * 0.01 || 0.01;
   const y = (v: number) => y1 - ((v - (lo - pad)) / (hi - lo + 2 * pad)) * (y1 - y0);
+  // Whole dollars repeat on a low-priced stock ($3 $3 $4 $4): take the decimals from the tick step.
+  const tickStep = (hi - lo) / 3;
+  const cents = tickStep >= 1 ? 0 : tickStep >= 0.01 ? 2 : 4;
   const tick = (v: number) =>
-    mode === 'relative' ? `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v * 100).toFixed(1)}%` : `$${v.toFixed(0)}`;
+    mode === 'relative' ? `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v * 100).toFixed(1)}%` : `$${v.toFixed(cents)}`;
   const vmax = Math.max(1, ...w.sessions.map((s) => s.volume));
   const barW = Math.max(2, step * 0.55);
 
@@ -259,7 +262,9 @@ function PriceChart({
         <span>
           {sectorName} <SignedValue value={rel.sector?.[i] ?? null} formatted={pct(rel.sector?.[i])} />
         </span>
-        <span>Vol {(w.sessions[i].volume / 1e6).toFixed(2)}M</span>
+        <span>
+          {w.sessions[i].volume === 0 ? 'Vol not reported' : `Vol ${(w.sessions[i].volume / 1e6).toFixed(2)}M`}
+        </span>
       </div>
       <div
         data-testid="price-legend"
@@ -338,6 +343,12 @@ function PriceChart({
           ))}
           {w.sessions.map((s, k) => {
             const h = ((vb1 - vb0) * s.volume) / vmax;
+            // A missing volume gets a short warning tick, so the gap never reads as a quiet day.
+            if (s.volume === 0) {
+              return (
+                <rect key={s.date} x={x(k) - barW / 2} y={vb1 - 2} width={barW} height={2} className="fill-sev-warn" />
+              );
+            }
             return (
               <rect
                 key={s.date}
@@ -463,7 +474,7 @@ function PriceChart({
               <td>{pct(rel.symbol[k])}</td>
               <td>{pct(rel.market?.[k])}</td>
               <td>{pct(rel.sector?.[k])}</td>
-              <td>{whole.format(s.volume)}</td>
+              <td>{s.volume === 0 ? 'Not reported' : whole.format(s.volume)}</td>
             </tr>
           ))}
         </tbody>

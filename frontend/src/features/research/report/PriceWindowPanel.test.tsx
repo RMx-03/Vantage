@@ -233,6 +233,32 @@ describe('PriceWindowPanel', () => {
     const legend = within(region).getByTestId('price-legend');
     for (const label of ['MS', 'SPY', 'XLF']) expect(within(legend).getByText(label)).toBeInTheDocument();
     expect(within(region).getByText('Volume partial: 1 session reports 0')).toBeInTheDocument();
+
+    // The API sends a missing volume as 0: the session reads "not reported", never a quiet 0.
+    within(region).getByRole('group', { name: /MS price window/ }).focus();
+    await userEvent.keyboard('{Home}{ArrowRight}{ArrowRight}{ArrowRight}');
+    const readout = within(region).getByTestId('price-readout');
+    expect(readout).toHaveTextContent('Nov 3');
+    expect(readout).toHaveTextContent('Vol not reported');
+    expect(readout).not.toHaveTextContent('0.00M');
+    expect(column(region, 'Volume')[3]).toBe('Not reported');
+    expect(column(region, 'Volume')[4]).toBe('7,871,508');
+  });
+
+  it('labels price ticks distinctly for a low-priced stock', async () => {
+    const closes = Array.from({ length: 21 }, (_, i) => 3.1 + (0.8 * i) / 20);
+    fetchWindow.mockResolvedValue({
+      ...priceWindowFixture,
+      sessions: priceWindowFixture.sessions.map((s, i) => ({ ...s, close: closes[i] })),
+    });
+    renderPanel();
+    const region = await loaded();
+    await userEvent.click(within(region).getByRole('button', { name: 'Price' }));
+    const ticks = [...region.querySelectorAll('svg[role="group"] text')]
+      .map((t) => t.textContent ?? '')
+      .filter((t) => t.startsWith('$'));
+    expect(ticks).toHaveLength(4);
+    expect(new Set(ticks).size).toBe(4);
   });
 
   it('keeps a missing context series visible as Unavailable', async () => {
