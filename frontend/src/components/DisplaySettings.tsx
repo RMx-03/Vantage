@@ -23,19 +23,19 @@ const MODES: { value: ReportMode; icon: string; title: string; description: stri
     value: 'B',
     icon: 'grid_view',
     title: 'Quadrants',
-    description: 'Four equal panels. Metrics split into two short tables. Fits one screen.',
+    description: 'Four equal panels: chart, Why and AI tabs, metrics in two short tables, and sources. Fits one screen.',
   },
   {
     value: 'C',
     icon: 'table_rows',
     title: 'Snapshot sheet',
-    description: 'Every metric in a dense grid on top, with a wide chart and tabs below. Fits one screen.',
+    description: 'Every metric in a dense sheet on top, then a wide chart beside Why, AI and Sources tabs. Fits one screen.',
   },
   {
     value: 'D',
     icon: 'view_agenda',
     title: 'Stacked',
-    description: 'The same panels, one after another. The page scrolls.',
+    description: 'The chart and the same panels, one after another. The page scrolls.',
   },
 ];
 
