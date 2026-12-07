@@ -377,6 +377,15 @@ describe('ResearchReport mode selection', () => {
   });
 });
 
+/** A metric key this build does not know: it falls in the `other` group and must still show. */
+const withOtherMetric: ResearchRun = {
+  ...msReviewRunV3,
+  metrics: [
+    ...msReviewRunV3.metrics,
+    { ...msReviewRunV3.metrics[0], key: 'future_metric_x', label: 'A future metric', value: 3, unit: 'count' },
+  ],
+};
+
 describe('ResearchReport mode B (Quadrants)', () => {
   afterEach(() => vi.unstubAllGlobals());
 
@@ -404,6 +413,15 @@ describe('ResearchReport mode B (Quadrants)', () => {
     expect(rows).toHaveLength(msReviewRunV3.metrics.length);
 
     expect(within(sourcesQuadrant()).getAllByRole('listitem').length).toBeGreaterThan(0);
+  });
+
+  it('puts a metric of an unknown key in the right-hand table, under Other', () => {
+    mockViewport(1440, 900);
+    renderReport(withOtherMetric, { mode: 'B' });
+    const [left, right] = within(screen.getByRole('region', { name: 'Metrics' })).getAllByRole('table');
+    expect(within(left).queryByText('A future metric')).toBeNull();
+    expect(within(right).getByText('A future metric')).toBeInTheDocument();
+    expect(within(right).getByRole('columnheader', { name: 'Other' })).toBeInTheDocument();
   });
 
   it('marks selected evidence in the Sources quadrant and keeps the AI tab open', async () => {
@@ -467,6 +485,14 @@ describe('ResearchReport mode C (Snapshot sheet)', () => {
       tabs.getByRole('tab', { name: `Sources ${msReviewRunV3.sources.length}` }),
     ]);
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  it('shows a metric of an unknown key in the sheet, once', () => {
+    mockViewport(1440, 900);
+    renderReport(withOtherMetric, { mode: 'C' });
+    const sheet = screen.getByRole('region', { name: 'Metrics snapshot' });
+    expect(within(sheet).getAllByText('A future metric')).toHaveLength(1);
+    expect(sheet.querySelector('[data-metric-key="future_metric_x"]')).not.toBeNull();
   });
 
   it('marks a selected reason’s cells in the sheet', async () => {

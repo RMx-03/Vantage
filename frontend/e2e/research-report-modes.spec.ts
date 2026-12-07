@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { msReviewRunV3, msftInformationalRunV3 } from '../src/test/fixtures';
 import { msftPriceWindowFixture, priceWindowFixture } from '../src/test/priceBars';
 import { mockAuth } from './authMocks';
@@ -223,6 +223,46 @@ const measureFit = (page: Page) =>
     };
   });
 
+/**
+ * The chart's date row is either inside the chart panel's visible body, or that body scrolls and
+ * shows it once scrolled: never clipped. Returns the price lines' span (lowest to highest gridline).
+ */
+async function expectChartDatesReachable(chart: Locator, label: string) {
+  // The chart redraws when its ResizeObserver reports the box; measure only once the drawn size matches it.
+  await expect
+    .poll(
+      () =>
+        chart
+          .locator('svg[role="group"]')
+          .evaluate((el) => Math.abs(el.getBoundingClientRect().height - el.parentElement!.clientHeight)),
+      { message: `${label}: chart drawn to its box` },
+    )
+    .toBeLessThanOrEqual(1);
+  const look = () =>
+    chart.evaluate((el) => {
+      const body = el.querySelector<HTMLElement>('div[role="group"][tabindex="0"]')!;
+      const date = el.querySelector('svg text[text-anchor="start"]')!.getBoundingClientRect();
+      const box = body.getBoundingClientRect();
+      const grid = [...el.querySelectorAll('svg g > line')].map((l) => Number(l.getAttribute('y1')));
+      return {
+        scroll: body.scrollHeight - body.clientHeight,
+        inside: date.top >= box.top && date.bottom <= box.bottom,
+        priceSpan: Math.round(Math.max(...grid) - Math.min(...grid)),
+      };
+    });
+  const first = await look();
+  if (!first.inside) {
+    expect(first.scroll, `${label}: a clipped date row must scroll into view`).toBeGreaterThan(0);
+    await chart.evaluate((el) => {
+      const body = el.querySelector<HTMLElement>('div[role="group"][tabindex="0"]')!;
+      body.scrollTop = body.scrollHeight;
+    });
+    expect((await look()).inside, `${label}: date row after scrolling`).toBe(true);
+    await chart.evaluate((el) => (el.querySelector<HTMLElement>('div[role="group"][tabindex="0"]')!.scrollTop = 0));
+  }
+  return first;
+}
+
 test.describe('Research report, mode A (fits one screen)', () => {
   for (const [width, height] of [
     [1440, 900],
@@ -247,14 +287,18 @@ test.describe('Research report, mode A (fits one screen)', () => {
         const chart = page.getByRole('region', { name: 'Price · 21 sessions' });
         await expect(chart.locator(`path[data-series="${run.symbol}"]`)).toBeVisible();
         await page.evaluate(() => document.fonts.ready);
-        const svg = await chart.locator('svg[role="group"]').boundingBox();
         const panels = await page.evaluate(() =>
           ['Price · 21 sessions', 'Why this result?'].map((name) => {
             const h2 = [...document.querySelectorAll('h2')].find((h) => h.textContent === name)!;
             return `${name} ${Math.round(h2.closest('section')!.getBoundingClientRect().height)}px`;
           }),
         );
-        info.annotations.push({ type: 'chart', description: `svg ${svg?.width}×${svg?.height}; ${panels.join('; ')}` });
+        const dates = await expectChartDatesReachable(chart, `A ${width}×${height}`);
+        const svg = await chart.locator('svg[role="group"]').boundingBox();
+        info.annotations.push({
+          type: 'chart',
+          description: `svg ${svg?.width}×${svg?.height}; price lines ${dates.priceSpan}px; body scroll ${dates.scroll}px; ${panels.join('; ')}`,
+        });
 
         for (const name of ['AI', `Sources ${run.sources.length}`]) {
           const tab = page.getByRole('tab', { name, exact: true });
@@ -307,11 +351,25 @@ for (const [mode, { name: modeName, tabs }] of Object.entries(MODES)) {
           const chart = page.getByRole('region', { name: 'Price · 21 sessions' });
           await expect(chart.locator(`path[data-series="${run.symbol}"]`)).toBeVisible();
           await page.evaluate(() => document.fonts.ready);
+          const dates = await expectChartDatesReachable(chart, `${mode} ${width}×${height}`);
           const svg = await chart.locator('svg[role="group"]').boundingBox();
-          // The chart draws at least 100 px tall; a shorter box clips its bottom (volume and dates).
-          const chartBox = await chart.locator('svg[role="group"]').evaluate((el) => el.parentElement!.clientHeight);
-          info.annotations.push({ type: 'chart', description: `svg ${svg?.width}×${svg?.height}; box ${chartBox}px` });
-          if (height > 700 || mode === 'B') expect(chartBox, 'chart box').toBeGreaterThanOrEqual(svg!.height);
+          info.annotations.push({
+            type: 'chart',
+            description: `svg ${svg?.width}×${svg?.height}; price lines ${dates.priceSpan}px; body scroll ${dates.scroll}px`,
+          });
+
+          // A narrow label truncates its text, never the severity icon beside it.
+          if (run === msReviewRunV3 && width === 1280 && height === 800) {
+            const cell =
+              mode === 'B'
+                ? page.getByRole('region', { name: 'Metrics' }).locator('td').filter({ hasText: '20-session annualized volatility' })
+                : page.locator('[data-metric-key="annualized_volatility_20"]');
+            const icon = await cell.locator('.material-symbols-outlined', { hasText: 'warning' }).boundingBox();
+            const box = (await cell.boundingBox())!;
+            expect(icon, 'severity icon').not.toBeNull();
+            expect(icon!.x).toBeGreaterThanOrEqual(box.x);
+            expect(icon!.x + icon!.width, 'severity icon inside its cell').toBeLessThanOrEqual(box.x + box.width);
+          }
 
           if (mode === 'B') {
             await expect(page.getByRole('region', { name: 'Metrics' }).getByRole('table')).toHaveCount(2);
