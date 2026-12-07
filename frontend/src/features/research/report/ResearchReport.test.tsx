@@ -225,11 +225,12 @@ describe('ResearchReport mode selection', () => {
   });
 
   const stackedHeadings = ['Price', 'Why this result?', 'Metrics', 'AI interpretation', 'Sources'];
-  const h2s = () => screen.queryAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+  // The chart's title gains its session count once the window loads; compare the panel names.
+  const h2s = () => screen.queryAllByRole('heading', { level: 2 }).map((h) => h.textContent?.replace(/ · .*/, ''));
 
   const expectWorkstation = () => {
-    // Reasons and metrics are panels; interpretation and sources share one tab set.
-    expect(h2s()).toEqual(['Why this result?', 'Metrics']);
+    // Chart, reasons and metrics are panels; interpretation and sources share one tab set.
+    expect(h2s()).toEqual(['Price', 'Why this result?', 'Metrics']);
     const tabs = within(screen.getByRole('tablist', { name: 'Interpretation and sources' }));
     expect(tabs.getAllByRole('tab')).toEqual([
       tabs.getByRole('tab', { name: 'AI' }),
@@ -259,6 +260,18 @@ describe('ResearchReport mode selection', () => {
     const citation = within(screen.getByRole('region', { name: 'AI interpretation' })).getAllByRole('button')[0];
     await userEvent.click(citation);
     expect(citation).toHaveFocus();
+  });
+
+  it('charts the price window above the reasons in the Workstation, sized to fit', async () => {
+    mockViewport(1440, 900);
+    renderReport(msReviewRunV3);
+    const chart = screen.getByRole('region', { name: /^Price/ });
+    await within(chart).findByRole('group', { name: 'Chart mode' });
+    expect(within(chart).getByRole('heading', { name: 'Price · 21 sessions' })).toBeInTheDocument();
+    expect(within(chart).getByTestId('price-window-body')).toHaveClass('h-full');
+    const why = screen.getByRole('region', { name: 'Why this result?' });
+    expect(chart.parentElement).toBe(why.parentElement);
+    expect(chart.compareDocumentPosition(why) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('renders the Workstation for B and C preferences until those layouts exist', () => {

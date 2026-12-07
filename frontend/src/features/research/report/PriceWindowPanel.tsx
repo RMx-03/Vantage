@@ -119,7 +119,7 @@ export default function PriceWindowPanel({
       }
     >
       {/* The same box in every state, so the report never shifts when the query settles. */}
-      <div data-testid="price-window-body" className={`flex flex-col ${fit ? 'h-full min-h-[180px]' : 'h-[300px]'}`}>
+      <div data-testid="price-window-body" className={`flex flex-col ${fit ? 'h-full' : 'h-[300px]'}`}>
         {data ? (
           <PriceChart
             run={run}
@@ -181,7 +181,7 @@ function PriceChart({
 
   // Geometry after the mockup: price area, three evidence lanes, volume pane, date labels.
   const W = Math.max(200, Math.floor(size.width));
-  const H = Math.max(160, Math.floor(size.height));
+  const H = Math.max(100, Math.floor(size.height));
   const PL = 2;
   const PR = 44;
   const vb1 = H - 14;
@@ -246,7 +246,7 @@ function PriceChart({
       <div
         data-testid="price-readout"
         aria-live="polite"
-        className="flex flex-wrap gap-x-3 h-4 overflow-hidden text-[11px] font-label text-on-surface-variant tabular-nums"
+        className="flex flex-wrap gap-x-3 min-h-4 text-[11px] font-label text-on-surface-variant tabular-nums"
       >
         <span className="text-on-surface">{day(dates[i])}</span>
         <span>
