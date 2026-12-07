@@ -154,6 +154,11 @@ class DailyBar(StrictModel):
     ]
 
 
+SECTOR_LABEL_TEMPLATE = "20-session excess return vs {}"
+SECTOR_LABEL_FALLBACK = "sector ETF"
+ContextStatus = Literal["available", "unavailable", "not_requested"]
+
+
 class PriceWindowSession(StrictModel):
     date: date
     close: float  # the stored adjusted close
@@ -174,6 +179,12 @@ class PriceWindow(StrictModel):
     sessions: list[PriceWindowSession]
     market: ContextCloses | None
     sector: ContextCloses | None
+    price_quality: ComponentQuality
+    volume_quality: ComponentQuality
+    # unavailable: requested but no aligned close; not_requested: never fetched.
+    market_status: ContextStatus
+    sector_status: ContextStatus
+    sector_symbol: Symbol | None  # the requested sector ETF, even when unavailable
 
 
 def build_price_window(
@@ -181,23 +192,39 @@ def build_price_window(
     symbol: str,
     price_bars: list[Any],
     context_bars: dict[str, list[Any]] | None,
+    *,
+    quality: dict[str, Any],
+    metrics: list[Any],
 ) -> PriceWindow:
-    """Map a snapshot's stored bars to the chart payload (non-empty price_bars)."""
+    """Map a snapshot's stored bars, quality and the run's metrics to the chart."""
     bars = sorted(
         (DailyBar.model_validate(b) for b in price_bars), key=lambda b: b.session_date
     )
+    context = context_bars or {}
 
     def aligned(key: str) -> ContextCloses:
         by_date = {
             b.session_date: b.adjusted_close
-            for b in map(DailyBar.model_validate, (context_bars or {})[key])
+            for b in map(DailyBar.model_validate, context[key])
         }
         return ContextCloses(
             symbol=key, closes=[by_date.get(b.session_date) for b in bars]
         )
 
-    keys = list(context_bars or {})
-    sector_key = next((k for k in keys if k != "SPY"), None)
+    def status(series: ContextCloses | None, requested: bool) -> ContextStatus:
+        if series is not None and any(c is not None for c in series.closes):
+            return "available"
+        return "unavailable" if requested else "not_requested"
+
+    # The sector ETF a run asked for is stored only in its sector metric's label.
+    labels = {m["key"]: m["label"] for m in metrics}
+    label = labels.get("excess_return_20_vs_sector", "")
+    prefix = SECTOR_LABEL_TEMPLATE.format("")
+    named = label.removeprefix(prefix) if label.startswith(prefix) else None
+    sector_key = next((k for k in context if k != "SPY"), None)
+    sector_symbol = sector_key or (named if named != SECTOR_LABEL_FALLBACK else None)
+    market = aligned("SPY") if "SPY" in context else None
+    sector = aligned(sector_key) if sector_key else None
     return PriceWindow(
         run_id=UUID(str(run_id)),
         symbol=symbol,
@@ -208,8 +235,16 @@ def build_price_window(
             )
             for b in bars
         ],
-        market=aligned("SPY") if "SPY" in keys else None,
-        sector=aligned(sector_key) if sector_key else None,
+        market=market,
+        sector=sector,
+        price_quality=quality["prices"],
+        # Snapshots stored before 2026-09-20 have no volume entry.
+        volume_quality=quality.get("volume", quality["prices"]),
+        market_status=status(
+            market, "SPY" in context or "excess_return_20_vs_spy" in labels
+        ),
+        sector_status=status(sector, sector_symbol is not None),
+        sector_symbol=sector_symbol,
     )
 
 

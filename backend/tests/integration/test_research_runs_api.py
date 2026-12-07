@@ -44,7 +44,9 @@ from app.repositories.users import UserRepository
 from app.services.data_stage import NEWS_POOL_LIMIT
 from app.services.policy import PolicyResult
 from app.services.run_executor import RunExecutor, get_run_executor
-from app.providers.registry import build_interpretation_provider
+from app.providers.fixture_provider import FixtureProvider
+from app.providers.llm import DisabledInterpretationProvider
+from app.providers.registry import ProviderSet, build_interpretation_provider
 from tests.run_helpers import run_to_completion
 from app.agents.research_graph import create_research_graph
 
@@ -680,6 +682,11 @@ def test_price_window_owner_gets_stored_series(
         "sessions",
         "market",
         "sector",
+        "price_quality",
+        "volume_quality",
+        "market_status",
+        "sector_status",
+        "sector_symbol",
     }
     assert body["run_id"] == run_id
     assert body["symbol"] == "AAPL"
@@ -690,6 +697,117 @@ def test_price_window_owner_gets_stored_series(
     assert dates == sorted(dates)
     assert body["sessions"][0]["close"] == 152.0
     assert body["market"] is None and body["sector"] is None
+    assert body["price_quality"] == "fresh"
+    assert body["volume_quality"] == "fresh"
+    # SPY is always requested; this mock returned none. No filings, so no sector ETF.
+    assert body["market_status"] == "unavailable"
+    assert body["sector_status"] == "not_requested"
+    assert body["sector_symbol"] is None
+
+
+class _FilingsWithSic(FixtureProvider):
+    def __init__(self, sic_code: str) -> None:
+        super().__init__()
+        self.sic_code = sic_code
+
+    def fetch_filing_evidence(self, *args: Any, **kwargs: Any) -> Any:
+        snapshot = super().fetch_filing_evidence(*args, **kwargs)
+        return snapshot.model_copy(update={"sic_code": self.sic_code})
+
+
+def _window_with_filings(
+    client: TestClient,
+    executor: RunExecutor,
+    headers: dict,
+    tracking_repo: Any,
+    market: Any,
+    news: Any,
+    sic_code: str,
+) -> dict:
+    service = ResearchRunService(
+        repo=tracking_repo,
+        providers=ProviderSet(
+            market=market,
+            news=(news,),
+            filings=_FilingsWithSic(sic_code),
+            fundamentals=None,
+            macro=None,
+            crosscheck=None,
+            llm=DisabledInterpretationProvider(),
+            not_configured=("fundamentals", "macro", "crosscheck"),
+        ),
+    )
+    app.dependency_overrides[get_research_service] = lambda: service
+    run_id = _complete(client, executor, headers)["run_id"]
+    response = client.get(
+        f"/api/v1/research-runs/{run_id}/price-window", headers=headers
+    )
+    assert response.status_code == 200
+    return response.json()
+
+
+def test_price_window_names_a_requested_sector_that_returned_no_bars(
+    client: TestClient,
+    executor: RunExecutor,
+    auth_headers: dict,
+    tracking_repo: Any,
+    mock_market,
+    mock_news,
+) -> None:
+    # SIC 3571 maps to XLK, but the market mock returns no context bars.
+    body = _window_with_filings(
+        client, executor, auth_headers, tracking_repo, mock_market, mock_news, "3571"
+    )
+    assert body["sector"] is None
+    assert body["sector_status"] == "unavailable"
+    assert body["sector_symbol"] == "XLK"
+    assert body["market_status"] == "unavailable"
+
+
+def test_price_window_marks_an_unmapped_sector_as_not_requested(
+    client: TestClient,
+    executor: RunExecutor,
+    auth_headers: dict,
+    tracking_repo: Any,
+    mock_news,
+) -> None:
+    # The fixture market returns SPY bars; SIC 9999 maps to no sector ETF.
+    body = _window_with_filings(
+        client,
+        executor,
+        auth_headers,
+        tracking_repo,
+        FixtureProvider(),
+        mock_news,
+        "9999",
+    )
+    assert body["sector"] is None
+    assert body["sector_status"] == "not_requested"
+    assert body["sector_symbol"] is None
+    assert body["market"]["symbol"] == "SPY"
+    assert body["market_status"] == "available"
+
+
+def test_price_window_with_both_context_series_is_available(
+    client: TestClient,
+    executor: RunExecutor,
+    auth_headers: dict,
+    tracking_repo: Any,
+    mock_news,
+) -> None:
+    body = _window_with_filings(
+        client,
+        executor,
+        auth_headers,
+        tracking_repo,
+        FixtureProvider(),
+        mock_news,
+        "3571",
+    )
+    assert body["market_status"] == "available"
+    assert body["sector_status"] == "available"
+    assert body["sector_symbol"] == "XLK"
+    assert body["sector"]["symbol"] == "XLK"
 
 
 def test_price_window_other_owner_gets_the_same_404_as_get_run(

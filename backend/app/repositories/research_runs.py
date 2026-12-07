@@ -434,7 +434,12 @@ class ResearchRunRepository:
             if snap is None or not snap.price_bars:
                 return "no_snapshot"
             return build_price_window(
-                row.public_id, row.symbol, snap.price_bars, snap.context_bars
+                row.public_id,
+                row.symbol,
+                snap.price_bars,
+                snap.context_bars,
+                quality=snap.quality,
+                metrics=row.metrics,
             )
 
     def list_owned(

@@ -12,6 +12,8 @@ from app.domain.research import (
     NewsSnapshot,
     ResearchMetric,
     RoleQuality,
+    SECTOR_LABEL_FALLBACK,
+    SECTOR_LABEL_TEMPLATE,
 )
 from app.services.quality import worse_component_quality
 from app.services.run_inputs import RunInputs
@@ -19,9 +21,6 @@ from app.services.run_inputs import RunInputs
 METRICS_VERSION: Literal["eod-metrics-v5"] = "eod-metrics-v5"
 
 MetricUnit = Literal["ratio", "percent", "usd", "count", "sessions", "index"]
-
-SECTOR_LABEL_TEMPLATE = "20-session excess return vs {}"
-SECTOR_LABEL_FALLBACK = "sector ETF"
 
 # One place for key, label, unit and window of every metric, in output order.
 METRIC_DEFINITIONS: dict[str, tuple[str, MetricUnit, int | None]] = {

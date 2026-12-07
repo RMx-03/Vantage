@@ -485,6 +485,18 @@
               }
             ]
           },
+          "market_status": {
+            "enum": [
+              "available",
+              "unavailable",
+              "not_requested"
+            ],
+            "title": "Market Status",
+            "type": "string"
+          },
+          "price_quality": {
+            "$ref": "#/components/schemas/ComponentQuality"
+          },
           "run_id": {
             "format": "uuid",
             "title": "Run Id",
@@ -500,6 +512,27 @@
               }
             ]
           },
+          "sector_status": {
+            "enum": [
+              "available",
+              "unavailable",
+              "not_requested"
+            ],
+            "title": "Sector Status",
+            "type": "string"
+          },
+          "sector_symbol": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z][A-Z0-9.]{0,9}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sector Symbol"
+          },
           "sessions": {
             "items": {
               "$ref": "#/components/schemas/PriceWindowSession"
@@ -511,6 +544,9 @@
             "pattern": "^[A-Z][A-Z0-9.]{0,9}$",
             "title": "Symbol",
             "type": "string"
+          },
+          "volume_quality": {
+            "$ref": "#/components/schemas/ComponentQuality"
           }
         },
         "required": [
@@ -519,7 +555,12 @@
           "adjustment_state",
           "sessions",
           "market",
-          "sector"
+          "sector",
+          "price_quality",
+          "volume_quality",
+          "market_status",
+          "sector_status",
+          "sector_symbol"
         ],
         "title": "PriceWindow",
         "type": "object"
