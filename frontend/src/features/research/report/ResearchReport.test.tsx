@@ -16,6 +16,7 @@ import { mockViewport } from '../../../test/mockViewport';
 import { priceWindowFixture } from '../../../test/priceBars';
 import { expectResearchOnlyCopy } from '../../../test/researchOnlyCopy';
 import type { ReportMode, ResearchRun } from '../../../types/research';
+import { writeDisplayPreferences } from '../../../lib/displayPreferences';
 import ResearchReport from './ResearchReport';
 
 vi.mock('../../../api/researchRuns', async (importOriginal) => ({
@@ -297,6 +298,14 @@ describe('ResearchReport mode selection', () => {
     mockViewport(1440, 900);
     localStorage.setItem('vantage:display', JSON.stringify({ mode: 'D' }));
     renderReport(msReviewRunV3);
+    expect(h2s()).toEqual(stackedHeadings);
+  });
+
+  it('follows a default mode saved in Settings while the report is open', () => {
+    mockViewport(1440, 900);
+    renderReport(msReviewRunV3);
+    expectWorkstation();
+    act(() => writeDisplayPreferences({ mode: 'D' }));
     expect(h2s()).toEqual(stackedHeadings);
   });
 
