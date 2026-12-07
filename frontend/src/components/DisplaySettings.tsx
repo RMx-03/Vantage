@@ -154,7 +154,10 @@ export default function DisplaySettings() {
             />
           ))}
         </div>
-        <p className={noteClass}>Windows smaller than 1280 × 700 always use Stacked.</p>
+        <p className={noteClass}>
+          The mode buttons in a report's header switch it for this session only. Windows smaller than 1280 ×
+          700 always use Stacked.
+        </p>
       </fieldset>
     </section>
   );
