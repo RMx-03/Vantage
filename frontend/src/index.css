@@ -79,9 +79,17 @@
 }
 
 /* Direction-colour theme for red-green colour blindness (Settings > Display). */
-:root[data-dir="blueorange"] {
+:root[data-dir="blueorange"],
+[data-dir="blueorange"] {
   --color-pos: #7ab3ff;
   --color-neg: #f2a25c;
+}
+
+/* Pins the default direction colours inside an element (the Settings preview), whatever
+   <html> uses. Same values as --color-pos / --color-neg above. */
+[data-dir="greenred"] {
+  --color-pos: #5fc79a;
+  --color-neg: #ef7f78;
 }
 
 @utility material-symbols-outlined {
