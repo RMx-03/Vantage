@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, getPriceWindow } from '../../../api/researchRuns';
 import { msReviewRunV3, msftInformationalRunV3 } from '../../../test/fixtures';
 import { msftPriceWindowFixture, priceWindowFixture } from '../../../test/priceBars';
@@ -349,4 +349,54 @@ describe('PriceWindowPanel', () => {
     expect(within(legend).queryByText(/^Volume /)).toBeNull();
     expect(within(legend).queryByText(/^Prices /)).toBeNull();
   });
+
+  describe('on a short chart box', () => {
+    /** A ResizeObserver that reports one box size, so the chart lays out as a browser would. */
+    const boxOf = (height: number) =>
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          cb: ResizeObserverCallback;
+          constructor(cb: ResizeObserverCallback) {
+            this.cb = cb;
+          }
+          observe() {
+            this.cb([{ contentRect: { width: 600, height } } as ResizeObserverEntry], this as never);
+          }
+          disconnect() {}
+        },
+      );
+    const geometry = async () => {
+      const region = await loaded();
+      const svg = region.querySelector('svg[role="group"]')!;
+      const grid = [...svg.querySelectorAll('g > line')].map((l) => Number(l.getAttribute('y1')));
+      const marker = within(region).getByRole('button', { name: '10 News items on Nov 27' }).querySelector('rect')!;
+      const lanes = ['news', 'filing', 'insider'].map((t) => Number(within(region).getByText(t).getAttribute('y')));
+      const date = Number(within(region).getByText('Oct 29').getAttribute('y'));
+      return { svg, priceSpan: Math.max(...grid) - Math.min(...grid), marker, lanes, date };
+    };
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('shrinks the lanes and volume below 180 px, keeping markers and counts readable', async () => {
+      boxOf(100);
+      renderPanel();
+      const g = await geometry();
+      expect(g.svg).toHaveAttribute('height', '100');
+      expect(Number(g.marker.getAttribute('height'))).toBeGreaterThanOrEqual(9);
+      expect(g.lanes[1] - g.lanes[0]).toBeGreaterThanOrEqual(11);
+      // Was 14 px at 100 px tall: the price lines need room to read.
+      expect(g.priceSpan).toBeGreaterThanOrEqual(22);
+      expect(g.date).toBe(98);
+    });
+
+    it('keeps the full geometry from 180 px up', async () => {
+      boxOf(220);
+      renderPanel();
+      const g = await geometry();
+      expect(g.marker).toHaveAttribute('height', '11');
+      expect(g.lanes).toEqual([144, 157, 170]);
+      expect(g.date).toBe(218);
+    });
+  });
 });
+
