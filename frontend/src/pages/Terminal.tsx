@@ -4,6 +4,8 @@ import { useQuery } from '@tanstack/react-query';
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { getResearchRun } from '../api/researchRuns';
 import { useAuth } from '../context/AuthContext';
+import { useDisplayPreference } from '../lib/displayPreferences';
+import { reportModesEnabled } from '../lib/flags';
 import type { ResearchRun } from '../types/research';
 import { MicroLabel } from '../components/ui';
 import SideNav from '../components/nav/SideNav';
@@ -40,6 +42,16 @@ export default function Terminal() {
       // ignore storage errors
     }
   }, [sidebarOpen]);
+
+  // Blue/orange swaps the direction tokens app-wide; green/red is the stylesheet default.
+  const direction = useDisplayPreference('direction');
+  useEffect(() => {
+    if (!reportModesEnabled() || direction !== 'blueorange') return;
+    document.documentElement.dataset.dir = direction;
+    return () => {
+      delete document.documentElement.dataset.dir;
+    };
+  }, [direction]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
