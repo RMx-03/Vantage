@@ -78,6 +78,11 @@ export const priceWindowFixture: PriceWindow = {
     symbol: msPriceBarsRaw.sectorSymbol,
     closes: [...msPriceBarsRaw.sector],
   },
+  price_quality: "fresh",
+  volume_quality: "fresh",
+  market_status: "available",
+  sector_status: "available",
+  sector_symbol: msPriceBarsRaw.sectorSymbol,
 };
 
 // Raw MSFT price bars from the same reference data (the MSFT run's stored `_bars`, OHLC other than close omitted).
@@ -144,4 +149,9 @@ export const msftPriceWindowFixture: PriceWindow = {
     symbol: msftPriceBarsRaw.sectorSymbol,
     closes: [...msftPriceBarsRaw.sector],
   },
+  price_quality: "fresh",
+  volume_quality: "fresh",
+  market_status: "available",
+  sector_status: "available",
+  sector_symbol: msftPriceBarsRaw.sectorSymbol,
 };

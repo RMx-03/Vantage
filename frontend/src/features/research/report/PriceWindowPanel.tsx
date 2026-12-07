@@ -1,8 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { ApiError, getPriceWindow } from '../../../api/researchRuns';
+import QualityDot from '../../../components/ui/QualityDot';
 import SignedValue from '../../../components/ui/SignedValue';
-import type { PriceWindow, ResearchRun, SourceType } from '../../../types/research';
+import type { ContextStatus, PriceWindow, ResearchRun, SourceType } from '../../../types/research';
+import { qualityWord } from '../qualityStyles';
 import { evidenceFacts } from './evidence';
 import { formatMetricValue } from './formatMetric';
 import { coverageSpan, finite, markerGroups, maxDrawdown, rebase } from './priceWindow';
@@ -20,6 +22,9 @@ const day = (date: string) => DAY.format(new Date(`${date}T00:00:00Z`));
 const pct = (v: number | null | undefined) =>
   finite(v) ? formatMetricValue(v, 'ratio')!.replace(/^-/, '−') : 'Unavailable';
 const whole = new Intl.NumberFormat('en-US');
+// A context series' words come from its stored status, never from whether a series arrived.
+const absence = (status: ContextStatus) =>
+  status === 'available' ? null : status === 'not_requested' ? 'Not configured' : 'Unavailable';
 
 // Dash pattern, colour and a written label per series: colour is never the only cue.
 const SERIES = {
@@ -167,17 +172,24 @@ function PriceChart({
   const dates = w.sessions.map((s) => s.date);
   const closes = w.sessions.map((s) => s.close);
   const n = dates.length;
-  const sectorName = w.sector?.symbol ?? 'Sector';
+  const sectorName = w.sector_symbol ?? 'Sector';
+  const marketAbsent = absence(w.market_status);
+  const sectorAbsent = absence(w.sector_status);
   const rel = {
     symbol: rebase(closes),
-    market: w.market ? rebase(w.market.closes) : null,
-    sector: w.sector ? rebase(w.sector.closes) : null,
+    market: !marketAbsent && w.market ? rebase(w.market.closes) : null,
+    sector: !sectorAbsent && w.sector ? rebase(w.sector.closes) : null,
   };
   const dd = maxDrawdown(closes);
   const groups = markerGroups(run.sources, dates);
   const band = coverageSpan(dates, run.snapshot?.news_coverage_start, run.snapshot?.news_coverage_end);
-  // The API sends a missing volume as 0 with no flag; never let it read as a quiet day.
-  const zeroVolume = w.sessions.filter((s) => s.volume === 0).length;
+  // The stored grades, in words when they are not fresh (the dot gives the colour).
+  const quality = (
+    [
+      ['Prices', w.price_quality],
+      ['Volume', w.volume_quality],
+    ] as const
+  ).filter(([, q]) => qualityWord(q));
 
   // Geometry after the mockup: price area, three evidence lanes, volume pane, date labels.
   const W = Math.max(200, Math.floor(size.width));
@@ -227,13 +239,13 @@ function PriceChart({
   const legend =
     mode === 'relative'
       ? [
-          { label: w.symbol, style: SERIES.symbol, missing: false },
-          { label: 'SPY', style: SERIES.market, missing: !w.market },
-          { label: sectorName, style: SERIES.sector, missing: !w.sector },
+          { label: w.symbol, style: SERIES.symbol, absent: null },
+          { label: 'SPY', style: SERIES.market, absent: marketAbsent },
+          { label: sectorName, style: SERIES.sector, absent: sectorAbsent },
         ]
       : [
-          { label: `${w.symbol} adj. close`, style: SERIES.symbol, missing: false },
-          ...(dd ? [{ label: `Max drawdown ${pct(dd.value)}`, style: SERIES.drawdown, missing: false }] : []),
+          { label: `${w.symbol} adj. close`, style: SERIES.symbol, absent: null },
+          ...(dd ? [{ label: `Max drawdown ${pct(dd.value)}`, style: SERIES.drawdown, absent: null }] : []),
         ];
   const lines =
     mode === 'relative'
@@ -257,10 +269,20 @@ function PriceChart({
           <SignedValue value={rel.symbol[i]} formatted={pct(rel.symbol[i])} />
         </span>
         <span>
-          SPY <SignedValue value={rel.market?.[i] ?? null} formatted={pct(rel.market?.[i])} />
+          SPY{' '}
+          {marketAbsent ? (
+            <span className="text-outline">{marketAbsent}</span>
+          ) : (
+            <SignedValue value={rel.market?.[i] ?? null} formatted={pct(rel.market?.[i])} />
+          )}
         </span>
         <span>
-          {sectorName} <SignedValue value={rel.sector?.[i] ?? null} formatted={pct(rel.sector?.[i])} />
+          {sectorName}{' '}
+          {sectorAbsent ? (
+            <span className="text-outline">{sectorAbsent}</span>
+          ) : (
+            <SignedValue value={rel.sector?.[i] ?? null} formatted={pct(rel.sector?.[i])} />
+          )}
         </span>
         <span>
           {w.sessions[i].volume === 0 ? 'Vol not reported' : `Vol ${(w.sessions[i].volume / 1e6).toFixed(2)}M`}
@@ -271,8 +293,8 @@ function PriceChart({
         className="flex flex-wrap items-center gap-x-3 mt-1 text-[10px] font-label text-outline"
       >
         {legend.map((l) =>
-          l.missing ? (
-            <span key={l.label}>{`${l.label} Unavailable`}</span>
+          l.absent ? (
+            <span key={l.label}>{`${l.label} ${l.absent}`}</span>
           ) : (
             <span key={l.label} className="flex items-center gap-1">
               <Swatch style={l.style} />
@@ -286,11 +308,12 @@ function PriceChart({
             <span>{`News coverage ${day(dates[band[0]])} – ${day(dates[band[1]])}`}</span>
           </span>
         )}
-        {zeroVolume > 0 && (
-          <span className="text-sev-warn">
-            {`Volume partial: ${zeroVolume} ${zeroVolume === 1 ? 'session reports' : 'sessions report'} 0`}
+        {quality.map(([name, q]) => (
+          <span key={name} className="flex items-center gap-1 text-on-surface-variant">
+            <QualityDot quality={q} label={name} />
+            <span aria-hidden="true">{`${name} ${qualityWord(q)}`}</span>
           </span>
-        )}
+        ))}
       </div>
       {n < 21 && (
         <p className="mt-1 border-l-2 border-sev-block bg-sev-block/10 px-2 py-1 text-[11px] font-label text-sev-block">
@@ -472,8 +495,8 @@ function PriceChart({
               <td>{s.date}</td>
               <td>${s.close.toFixed(2)}</td>
               <td>{pct(rel.symbol[k])}</td>
-              <td>{pct(rel.market?.[k])}</td>
-              <td>{pct(rel.sector?.[k])}</td>
+              <td>{marketAbsent ?? pct(rel.market?.[k])}</td>
+              <td>{sectorAbsent ?? pct(rel.sector?.[k])}</td>
               <td>{s.volume === 0 ? 'Not reported' : whole.format(s.volume)}</td>
             </tr>
           ))}

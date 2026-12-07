@@ -227,12 +227,13 @@ describe('PriceWindowPanel', () => {
 
   it('labels every series in words and marks partial volume', async () => {
     const sessions = priceWindowFixture.sessions.map((s, i) => (i === 3 ? { ...s, volume: 0 } : s));
-    fetchWindow.mockResolvedValue({ ...priceWindowFixture, sessions });
+    // The backend stores a missing volume as 0 and grades the series partial.
+    fetchWindow.mockResolvedValue({ ...priceWindowFixture, sessions, volume_quality: 'partial' });
     renderPanel();
     const region = await loaded();
     const legend = within(region).getByTestId('price-legend');
     for (const label of ['MS', 'SPY', 'XLF']) expect(within(legend).getByText(label)).toBeInTheDocument();
-    expect(within(region).getByText('Volume partial: 1 session reports 0')).toBeInTheDocument();
+    expect(within(legend).getByText('Volume partial')).toBeInTheDocument();
 
     // The API sends a missing volume as 0: the session reads "not reported", never a quiet 0.
     within(region).getByRole('group', { name: /MS price window/ }).focus();
@@ -261,11 +262,54 @@ describe('PriceWindowPanel', () => {
     expect(new Set(ticks).size).toBe(4);
   });
 
-  it('keeps a missing context series visible as Unavailable', async () => {
-    fetchWindow.mockResolvedValue({ ...priceWindowFixture, sector: null });
+  const allNull = { symbol: 'XLF', closes: priceWindowFixture.sessions.map(() => null) };
+  it.each([
+    ['unavailable with no series', { sector: null, sector_status: 'unavailable' }, 'XLF', 'Unavailable'],
+    ['unavailable with all-null closes', { sector: allNull, sector_status: 'unavailable' }, 'XLF', 'Unavailable'],
+    ['not requested', { sector: null, sector_status: 'not_requested', sector_symbol: null }, 'Sector', 'Not configured'],
+  ] as const)('labels a sector that is %s by its status', async (_case, patch, name, word) => {
+    fetchWindow.mockResolvedValue({ ...priceWindowFixture, ...patch });
     renderPanel();
     const region = await loaded();
-    expect(within(within(region).getByTestId('price-legend')).getByText('Sector Unavailable')).toBeInTheDocument();
+    expect(within(within(region).getByTestId('price-legend')).getByText(`${name} ${word}`)).toBeInTheDocument();
+    expect(within(region).getByTestId('price-readout')).toHaveTextContent(`${name} ${word}`);
+    expect(new Set(column(region, `${name} vs first session`))).toEqual(new Set([word]));
+    expect(region.querySelector(`path[data-series="${name}"]`)).toBeNull();
     await waitFor(() => expect(region.querySelector('path[data-series="MS"]')).not.toBeNull());
+  });
+
+  it('names the sector from sector_symbol and labels an unavailable market', async () => {
+    fetchWindow.mockResolvedValue({ ...priceWindowFixture, market: null, market_status: 'unavailable' });
+    renderPanel();
+    const region = await loaded();
+    const legend = within(region).getByTestId('price-legend');
+    expect(within(legend).getByText('SPY Unavailable')).toBeInTheDocument();
+    expect(within(legend).getByText('XLF')).toBeInTheDocument();
+    expect(within(region).getByTestId('price-readout')).toHaveTextContent('SPY Unavailable');
+    expect(new Set(column(region, 'SPY vs first session'))).toEqual(new Set(['Unavailable']));
+    expect(region.querySelector('path[data-series="SPY"]')).toBeNull();
+  });
+
+  it('shows the stored price quality in words when it is not fresh', async () => {
+    fetchWindow.mockResolvedValue({ ...priceWindowFixture, price_quality: 'stale' });
+    renderPanel();
+    const region = await loaded();
+    expect(within(within(region).getByTestId('price-legend')).getByText('Prices stale')).toBeInTheDocument();
+  });
+
+  it('notes partial volume from volume_quality, even with no zero session', async () => {
+    fetchWindow.mockResolvedValue({ ...priceWindowFixture, volume_quality: 'partial' });
+    renderPanel();
+    const region = await loaded();
+    expect(within(within(region).getByTestId('price-legend')).getByText('Volume partial')).toBeInTheDocument();
+  });
+
+  it('shows no quality note when prices and volume are fresh, even with a zero-volume session', async () => {
+    const sessions = priceWindowFixture.sessions.map((s, i) => (i === 3 ? { ...s, volume: 0 } : s));
+    fetchWindow.mockResolvedValue({ ...priceWindowFixture, sessions });
+    renderPanel();
+    const legend = within(await loaded()).getByTestId('price-legend');
+    expect(within(legend).queryByText(/^Volume /)).toBeNull();
+    expect(within(legend).queryByText(/^Prices /)).toBeNull();
   });
 });
