@@ -861,6 +861,36 @@ def test_price_window_without_snapshot_is_unavailable_to_owner_only(
     assert foreign.content == reference.content
 
 
+def test_price_window_of_a_run_that_failed_after_its_snapshot_is_unavailable(
+    client: TestClient,
+    executor: RunExecutor,
+    auth_headers: dict,
+    service: ResearchRunService,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    graph = MagicMock()
+    graph.invoke.side_effect = RuntimeError("workflow stopped after the snapshot")
+    monkeypatch.setattr(service, "workflow", graph)
+    body = _complete(client, executor, auth_headers)
+    assert body["workflow_status"] == "failed"
+    with SessionFactory() as session:
+        snapshots = session.execute(
+            text(
+                "SELECT count(*) FROM vantage_app.research_snapshots s "
+                "JOIN vantage_app.research_runs r ON r.id = s.run_id "
+                "WHERE r.public_id = :public_id"
+            ),
+            {"public_id": body["run_id"]},
+        ).scalar_one()
+    assert snapshots == 1
+
+    response = client.get(
+        f"/api/v1/research-runs/{body['run_id']}/price-window", headers=auth_headers
+    )
+    assert response.status_code == 404
+    assert response.json()["detail"]["code"] == "PRICE_WINDOW_UNAVAILABLE"
+
+
 def test_price_window_requires_a_session(client: TestClient) -> None:
     app.dependency_overrides.pop(get_current_user)
     response = client.get(f"/api/v1/research-runs/{uuid4()}/price-window")

@@ -418,7 +418,9 @@ class ResearchRunRepository:
     def get_price_window_owned(
         self, *, user_id: UUID, public_id: UUID
     ) -> PriceWindow | None | Literal["no_snapshot"]:
-        """None: no such run for this owner. "no_snapshot": owned, nothing stored."""
+        """None: no such run for this owner. "no_snapshot": owned, but not a
+        succeeded run with stored bars. A running or failed run can already hold
+        a snapshot, but without metrics its context statuses would be wrong."""
         with SessionFactory() as session:
             row = session.scalars(
                 select(ResearchRunRow)
@@ -431,7 +433,11 @@ class ResearchRunRepository:
             if row is None:
                 return None
             snap = row.snapshot
-            if snap is None or not snap.price_bars:
+            if (
+                row.workflow_status != WorkflowStatus.SUCCEEDED.value
+                or snap is None
+                or not snap.price_bars
+            ):
                 return "no_snapshot"
             return build_price_window(
                 row.public_id,
