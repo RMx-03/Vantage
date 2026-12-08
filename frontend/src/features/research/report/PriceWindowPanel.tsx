@@ -133,7 +133,7 @@ export default function PriceWindowPanel({
       }
     >
       {/* The same box in every state, so the report never shifts when the query settles. */}
-      <div data-testid="price-window-body" className={`flex flex-col ${fit ? 'h-full' : 'h-[300px]'}`}>
+      <div data-testid="price-window-body" className={`flex flex-col ${fit ? 'min-h-full' : 'h-[300px]'}`}>
         {data ? (
           <PriceChart
             run={run}

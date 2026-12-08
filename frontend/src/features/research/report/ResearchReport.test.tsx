@@ -275,7 +275,8 @@ describe('ResearchReport mode selection', () => {
     const chart = screen.getByRole('region', { name: /^Price/ });
     await within(chart).findByRole('group', { name: 'Chart mode' });
     expect(within(chart).getByRole('heading', { name: 'Price · 21 sessions' })).toBeInTheDocument();
-    expect(within(chart).getByTestId('price-window-body')).toHaveClass('h-full');
+    // At least the panel's height, so a chart at its floor scrolls the panel rather than overflowing its padding.
+    expect(within(chart).getByTestId('price-window-body')).toHaveClass('min-h-full');
     const why = screen.getByRole('region', { name: 'Why this result?' });
     expect(chart.parentElement).toBe(why.parentElement);
     expect(chart.compareDocumentPosition(why) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
