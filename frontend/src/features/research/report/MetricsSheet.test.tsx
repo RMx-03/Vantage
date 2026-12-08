@@ -60,16 +60,14 @@ describe('MetricsSheet', () => {
     }
   });
 
-  it('keeps the notices on one line: the FRED and Cboe attribution whole, the volatility note with its title', () => {
+  it('runs the notices side by side and wraps them rather than cutting the volatility note', () => {
     render(<MetricsSheet run={msReviewRunV3} previous={null} selectedReason={null} />);
     const fred = screen.getByText(/uses the FRED® API/);
-    const line = fred.parentElement!;
-    expect(line).toHaveClass('whitespace-nowrap');
-    expect(fred).toHaveClass('shrink-0');
-    expect(screen.getByText('VIX close: © Cboe, via FRED.')).toHaveClass('shrink-0');
+    expect(fred.parentElement).toHaveClass('flex', 'flex-wrap');
+    expect(fred.parentElement).not.toHaveClass('whitespace-nowrap');
     const vol = screen.getByText(/not portfolio risk/);
-    expect(vol).toHaveClass('truncate');
-    expect(vol).toHaveAttribute('title', vol.textContent);
+    expect(vol).not.toHaveClass('truncate');
+    expect(vol).not.toHaveAttribute('title');
   });
 
   it('shows a quality dot, and the quality in words when it is not fresh', () => {

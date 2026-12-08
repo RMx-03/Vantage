@@ -100,28 +100,23 @@ export function MetricLabel({
 
 /**
  * The data notices the shown metrics need: FRED and Cboe attribution, and what volatility means.
- * `oneLine` (the sheet) keeps the attribution whole and truncates the volatility note, titled.
+ * `compact` (the sheet) runs them side by side and wraps, so no notice is ever cut short.
  */
-export function MetricNotices({ cells, oneLine = false }: { cells: MetricCell[]; oneLine?: boolean }) {
+export function MetricNotices({ cells, compact = false }: { cells: MetricCell[]; compact?: boolean }) {
   const macroValued = cells.some((c) => c.m && c.m.value !== null && c.group === 'macro');
   const hasVolatility = cells.some((c) => c.key.includes('volatility'));
   if (!macroValued && !hasVolatility) return null;
-  const keep = oneLine ? 'shrink-0' : '';
   return (
     <div
-      className={`text-[10px] text-outline font-body ${oneLine ? 'flex gap-x-3 whitespace-nowrap px-2 py-1' : 'mt-2 space-y-0.5 px-2'}`}
+      className={`text-[10px] text-outline font-body ${compact ? 'flex flex-wrap gap-x-3 px-2 py-1' : 'mt-2 space-y-0.5 px-2'}`}
     >
       {macroValued && (
         <>
-          <p className={keep}>{FRED_NOTICE}</p>
-          <p className={keep}>{CBOE_NOTICE}</p>
+          <p>{FRED_NOTICE}</p>
+          <p>{CBOE_NOTICE}</p>
         </>
       )}
-      {hasVolatility && (
-        <p className={`italic ${oneLine ? 'min-w-0 truncate' : ''}`} title={oneLine ? VOLATILITY_NOTICE : undefined}>
-          {VOLATILITY_NOTICE}
-        </p>
-      )}
+      {hasVolatility && <p className="italic">{VOLATILITY_NOTICE}</p>}
     </div>
   );
 }

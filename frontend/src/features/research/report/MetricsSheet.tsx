@@ -75,7 +75,7 @@ export default function MetricsSheet({
           </div>
         ))}
       </div>
-      <MetricNotices cells={cells} oneLine />
+      <MetricNotices cells={cells} compact />
     </div>
   );
 }
