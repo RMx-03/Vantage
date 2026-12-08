@@ -204,6 +204,23 @@ describe('ResearchReport mode selection', () => {
     expectWorkstation();
   });
 
+  it('moves focus to the chosen source when the Workstation switches to its tab', async () => {
+    mockViewport(1440, 900);
+    renderReport(msReviewRunV3);
+    const cited = msReviewRunV3.interpretation!.evidence_ids[0];
+    await userEvent.click(within(screen.getByRole('tabpanel')).getAllByRole('button')[0]);
+    expect(screen.getByRole('tab', { name: /Sources/ })).toHaveAttribute('aria-selected', 'true');
+    expect(document.querySelector(`[data-evidence-id="${cited}"]`)).toHaveFocus();
+  });
+
+  it('leaves focus on the citation when the stacked report keeps it on screen', async () => {
+    mockViewport(1440, 900);
+    renderReport(msReviewRunV3, { mode: 'D' });
+    const citation = within(screen.getByRole('region', { name: 'AI interpretation' })).getAllByRole('button')[0];
+    await userEvent.click(citation);
+    expect(citation).toHaveFocus();
+  });
+
   it('renders the Workstation for B and C preferences until those layouts exist', () => {
     mockViewport(1440, 900);
     localStorage.setItem('vantage:display', JSON.stringify({ mode: 'C' }));
