@@ -90,6 +90,43 @@ describe('PriceWindowPanel', () => {
     expect(fetchWindow).toHaveBeenCalledWith(msftInformationalRunV3.run_id);
   });
 
+  it('draws no drawdown when the run could not compute max_drawdown_20', async () => {
+    const tail = (a: readonly (number | null)[]) => a.slice(-14);
+    fetchWindow.mockResolvedValue({
+      ...priceWindowFixture,
+      sessions: priceWindowFixture.sessions.slice(-14),
+      market: { symbol: 'SPY', closes: tail(priceWindowFixture.market!.closes) },
+      sector: { symbol: 'XLF', closes: tail(priceWindowFixture.sector!.closes) },
+    });
+    renderPanel({
+      ...msReviewRunV3,
+      metrics: msReviewRunV3.metrics.map((m) => (m.key === 'max_drawdown_20' ? { ...m, value: null } : m)),
+    });
+    const region = await loaded();
+    await userEvent.click(within(region).getByRole('button', { name: 'Price' }));
+    expect(region.querySelector('[data-series="max-drawdown"]')).toBeNull();
+    expect(within(region).queryByText(/Max drawdown/)).toBeNull();
+  });
+
+  it('measures the drawdown over the last 21 sessions, as the run did', async () => {
+    // A deeper fall in sessions before the metric's window must not be drawn.
+    const early = { ...priceWindowFixture.sessions[0], date: '2026-10-27', close: 400 };
+    const earlier = { ...early, date: '2026-10-24', close: 1000 };
+    fetchWindow.mockResolvedValue({
+      ...priceWindowFixture,
+      sessions: [earlier, early, ...priceWindowFixture.sessions],
+      market: { symbol: 'SPY', closes: [null, null, ...priceWindowFixture.market!.closes] },
+      sector: { symbol: 'XLF', closes: [null, null, ...priceWindowFixture.sector!.closes] },
+    });
+    renderPanel();
+    const region = await loaded();
+    await userEvent.click(within(region).getByRole('button', { name: 'Price' }));
+    const segment = region.querySelector('[data-series="max-drawdown"]')!;
+    const metric = msReviewRunV3.metrics.find((m) => m.key === 'max_drawdown_20')!.value!;
+    expect(Math.abs(Number(segment.getAttribute('data-value')) * 100 - metric * 100)).toBeLessThan(0.01);
+    expect(segment.getAttribute('data-from')).toBe('2026-11-04');
+  });
+
   it('leaves a gap where a context close is missing, never a bridge', async () => {
     const closes = [...priceWindowFixture.market!.closes];
     closes[10] = null;

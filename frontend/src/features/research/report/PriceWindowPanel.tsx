@@ -63,6 +63,15 @@ function pathFor(values: readonly (number | null)[], x: (i: number) => number, y
   return d;
 }
 
+/** The run's max_drawdown_20, located on the chart: its last 21 closes, and only if the run computed it. */
+function runDrawdown(run: ResearchRun, closes: readonly number[]) {
+  const metric = run.metrics.find((m) => m.key === 'max_drawdown_20')?.value;
+  if (metric == null || closes.length < 21) return null;
+  const start = closes.length - 21;
+  const dd = maxDrawdown(closes.slice(start));
+  return dd && { ...dd, peak: dd.peak + start, trough: dd.trough + start };
+}
+
 function Swatch({ style }: { style: SeriesStyle }) {
   return (
     <svg aria-hidden="true" width="18" height="6">
@@ -180,7 +189,7 @@ function PriceChart({
     market: !marketAbsent && w.market ? rebase(w.market.closes) : null,
     sector: !sectorAbsent && w.sector ? rebase(w.sector.closes) : null,
   };
-  const dd = maxDrawdown(closes);
+  const dd = runDrawdown(run, closes);
   const groups = markerGroups(run.sources, dates);
   const band = coverageSpan(dates, run.snapshot?.news_coverage_start, run.snapshot?.news_coverage_end);
   // The stored grades, in words when they are not fresh (the dot gives the colour).
