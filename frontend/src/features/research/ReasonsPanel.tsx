@@ -39,17 +39,17 @@ export default function ReasonsPanel({ reasons, warnings: allWarnings }: Reasons
           {reasons.map((reason, idx) => {
             const severityStyles =
               reason.severity === 'blocking'
-                ? 'border-error-container bg-error-container/20 text-error'
+                ? 'border-sev-block/50 bg-sev-block/5 text-sev-block'
                 : reason.severity === 'warning'
-                  ? 'border-outline bg-surface-container-highest text-on-surface'
-                  : 'border-outline-variant/30 bg-surface-container-low text-on-surface-variant';
+                  ? 'border-sev-warn/40 bg-surface-container-highest text-on-surface'
+                  : 'border-sev-info/30 bg-surface-container-low text-on-surface-variant';
 
             const badgeStyles =
               reason.severity === 'blocking'
-                ? 'border-error-container bg-error-container/30 text-error'
+                ? 'border-sev-block/50 bg-sev-block/10 text-sev-block'
                 : reason.severity === 'warning'
-                  ? 'border-outline bg-surface-container text-on-surface font-bold font-label uppercase tracking-widest'
-                  : 'border-outline-variant bg-surface-container text-on-surface-variant font-label uppercase tracking-widest';
+                  ? 'border-sev-warn/50 bg-sev-warn/10 text-sev-warn font-bold font-label uppercase tracking-widest'
+                  : 'border-sev-info/40 bg-sev-info/10 text-sev-info font-label uppercase tracking-widest';
 
             return (
               <div

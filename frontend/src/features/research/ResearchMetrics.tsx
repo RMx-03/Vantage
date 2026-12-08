@@ -1,7 +1,8 @@
 import type { ResearchMetric } from '../../types/research';
-import { Panel, PanelHeader } from '../../components/ui';
+import { Panel, PanelHeader, SignedValue } from '../../components/ui';
 import { formatUtcDate } from './dateFormatters';
-import { METRIC_GROUP_ORDER, metricGroupOf } from './metricGroups';
+import { METRIC_GROUP_ORDER, isDirectionalMetric, metricGroupOf } from './metricGroups';
+import { qualityBadgeClass } from './qualityStyles';
 
 const FRED_NOTICE =
   'This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.';
@@ -69,13 +70,9 @@ function MetricTile({ metric }: { metric: ResearchMetric }) {
             {metric.label}
           </span>
           <span
-            className={`text-[10px] uppercase font-label px-1.5 py-0.5 border ${
-              metric.quality === 'fresh'
-                ? 'border-outline-variant bg-surface-container-highest text-on-surface'
-                : metric.quality === 'stale'
-                  ? 'border-outline bg-surface-container-highest text-on-surface-variant font-bold'
-                  : 'border-outline-variant/30 bg-surface-container text-outline'
-            }`}
+            className={`text-[10px] uppercase font-label px-1.5 py-0.5 border ${qualityBadgeClass(
+              metric.quality
+            )}`}
           >
             {metric.quality}
           </span>
@@ -85,7 +82,11 @@ function MetricTile({ metric }: { metric: ResearchMetric }) {
             isUnavailable ? 'text-outline text-lg font-body' : 'text-on-surface'
           }`}
         >
-          {formatted}
+          {isDirectionalMetric(metric.key) && !isUnavailable ? (
+            <SignedValue value={metric.value} formatted={formatted} />
+          ) : (
+            formatted
+          )}
         </div>
         {showAsOf && (
           <div className="mt-1 text-[11px] text-outline font-label">
