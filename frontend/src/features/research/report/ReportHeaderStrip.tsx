@@ -40,7 +40,9 @@ function HeadlineValue({ run, metricKey }: { run: ResearchRun; metricKey: string
 }
 
 function QualityGroup({ run, quality }: { run: ResearchRun; quality: DataQuality }) {
-  const providers = new Map((run.snapshot?.providers ?? []).map((p) => [p.role, p.provider]));
+  const registry = run.snapshot?.providers;
+  const providers = new Map((registry ?? []).map((p) => [p.role, p.provider]));
+  const noProvider = registry?.length ? 'no provider' : 'provider not recorded';
   return (
     <div
       role="group"
@@ -53,8 +55,10 @@ function QualityGroup({ run, quality }: { run: ResearchRun; quality: DataQuality
       </div>
       <div className="flex flex-wrap gap-x-2.5 gap-y-0.5">
         {ROLES.map(([name, key, role]) => {
-          const state = quality[key] ?? 'not_configured';
-          const who = (role ? providers.get(role) : run.model_info?.model) ?? 'no provider';
+          const state = quality[key];
+          // Runs saved before a role existed record nothing for it; claim nothing either.
+          if (state == null) return null;
+          const who = (role ? providers.get(role) : run.model_info?.model) ?? noProvider;
           return (
             <span key={key} className="inline-flex items-center gap-1 font-label text-[10px] text-on-surface-variant">
               <QualityDot quality={state} label={`${name} (${who})`} />

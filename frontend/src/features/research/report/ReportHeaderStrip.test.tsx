@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  informationalRun,
   msFailed,
   msInsufficient,
   msReviewRunV3,
@@ -81,6 +82,17 @@ describe('ReportHeaderStrip', () => {
     expect(within(group).getByTitle('X-check (no provider): not configured')).toBeInTheDocument();
     expect(within(group).getByTitle('Model (gemini-3.5-flash): healthy')).toBeInTheDocument();
     expect(within(group).getByTitle('Overall: sufficient')).toBeInTheDocument();
+  });
+
+  it('leaves out roles an older run never recorded, and does not claim it had no provider', () => {
+    renderStrip(informationalRun);
+    const group = screen.getByRole('group', { name: 'Data quality' });
+    // Overall plus prices, news and model: the run recorded nothing for the other roles.
+    expect(within(group).getAllByRole('img')).toHaveLength(4);
+    expect(within(group).queryByText('Filings')).not.toBeInTheDocument();
+    expect(within(group).queryByText('not configured')).not.toBeInTheDocument();
+    expect(within(group).getByTitle('Prices (provider not recorded): fresh')).toBeInTheDocument();
+    expect(within(group).getByTitle('Model (gemini-2.5-flash): healthy')).toBeInTheDocument();
   });
 
   it('offers copy-link and Receipt buttons', async () => {
