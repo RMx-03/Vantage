@@ -1,15 +1,22 @@
 import { Component, type ReactNode } from 'react';
 
+type Props = { children: ReactNode; resetKey: string };
+
 /**
  * Catches a failed load of the lazy report chunk (offline, or a stale deploy hash), so the
  * workspace shows an error box instead of unmounting. React.lazy caches the rejection, and a
  * stale hash needs the new index.html anyway, so "Try again" reloads the page.
+ * Resets on `resetKey` rather than a React key, so the workspace bar inside keeps its focus.
  */
-export default class ReportLoadBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+export default class ReportLoadBoundary extends Component<Props, { failed: boolean }> {
   state = { failed: false };
 
   static getDerivedStateFromError() {
     return { failed: true };
+  }
+
+  componentDidUpdate(prev: Props) {
+    if (this.state.failed && prev.resetKey !== this.props.resetKey) this.setState({ failed: false });
   }
 
   render() {

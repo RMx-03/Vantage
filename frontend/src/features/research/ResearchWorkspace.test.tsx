@@ -866,6 +866,18 @@ describe('ResearchWorkspace report modes flag', () => {
     expect(screen.queryByText('Historical run result')).not.toBeInTheDocument();
   });
 
+  it('returns focus to View History after opening another run from the drawer', async () => {
+    vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
+    openRun();
+    await screen.findByRole('region', { name: 'Metrics' });
+
+    vi.mocked(api.getResearchRun).mockResolvedValue(msftInformationalRunV3);
+    await userEvent.click(screen.getByRole('button', { name: 'View History' }));
+    await userEvent.click(await screen.findByRole('link', { name: /MSFT/ }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'MSFT' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'View History' })).toHaveFocus();
+  });
+
   it('never renders the hero while a run opened by id loads', async () => {
     vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
     const pending = deferred<typeof msReviewRunV3>();
