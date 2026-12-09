@@ -333,8 +333,9 @@ function PriceChart({
           {INSUFFICIENT}
         </p>
       )}
-      {/* Never shorter than the chart's 100 px floor: a box that small makes the panel body scroll, never clips. */}
-      <div ref={box} className="flex-1 min-h-[100px] w-full mt-1">
+      {/* Never shorter than the chart's 100 px floor: a box that small makes the panel body scroll, never clips.
+          The SVG is absolute so its drawn size never feeds back into the box it is measured from. */}
+      <div ref={box} className="relative flex-1 min-h-[100px] w-full mt-1">
         <svg
           role="group"
           aria-label={`${w.symbol} price window, ${n} sessions, with SPY, ${sectorName}, volume and evidence markers. Arrow keys read each session.`}
@@ -344,7 +345,7 @@ function PriceChart({
           onMouseMove={onMouseMove}
           onMouseLeave={() => setActive(null)}
           onKeyDown={onKeyDown}
-          className="block focus:outline focus:outline-1 focus:outline-outline font-label text-[9px]"
+          className="absolute left-0 top-0 block focus:outline focus:outline-1 focus:outline-outline font-label text-[9px]"
         >
           {band && (
             <rect

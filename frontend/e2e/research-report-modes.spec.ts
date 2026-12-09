@@ -251,6 +251,11 @@ async function expectChartDatesReachable(chart: Locator, label: string) {
       };
     });
   const first = await look();
+  // A panel may scroll only because the chart sits at its 100 px floor, never because the chart kept a taller size.
+  if (first.scroll > 0) {
+    const svgHeight = await chart.locator('svg[role="group"]').evaluate((el) => el.getBoundingClientRect().height);
+    expect(svgHeight, `${label}: a scrolling chart panel holds the chart at its floor`).toBeLessThanOrEqual(101);
+  }
   if (!first.inside) {
     expect(first.scroll, `${label}: a clipped date row must scroll into view`).toBeGreaterThan(0);
     await chart.evaluate((el) => {
@@ -317,6 +322,21 @@ test.describe('Research report, mode A (fits one screen)', () => {
       });
     }
   }
+
+  test('the chart shrinks with the window as well as growing', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await installFinishedRuns(page);
+    await page.goto(`/app/research/${msReviewRunV3.run_id}`);
+    const chart = page.getByRole('region', { name: 'Price · 21 sessions' });
+    await expect(chart.locator(`path[data-series="${msReviewRunV3.symbol}"]`)).toBeVisible({ timeout: 15_000 });
+    const svgHeight = () => chart.locator('svg[role="group"]').evaluate((el) => el.getBoundingClientRect().height);
+    await expectChartDatesReachable(chart, 'A 1440×900');
+    const tall = await svgHeight();
+
+    await page.setViewportSize({ width: 1440, height: 700 });
+    await expect.poll(svgHeight, { message: 'chart height after the window shrinks' }).toBeLessThan(tall - 50);
+    await expectChartDatesReachable(chart, 'A 1440×700');
+  });
 });
 
 const MODES = {
