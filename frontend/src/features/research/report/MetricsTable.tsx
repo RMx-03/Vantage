@@ -168,7 +168,8 @@ export default function MetricsTable({
               return (
                 <tr
                   key={key}
-                  title={`${key} · window ${win}${previous && d ? ` · Δ prev ${d}` : ''}${codes ? ` · ${codes}` : ''}`}
+                  // The full label leads: a narrow column truncates it, and look-alikes differ only at the end.
+                  title={`${m ? `${m.label} · ` : ''}${key} · window ${win}${previous && d ? ` · Δ prev ${d}` : ''}${codes ? ` · ${codes}` : ''}`}
                   className={`border-b border-outline-variant/15 ${selected ? 'bg-surface-container-highest' : ''}`}
                 >
                   <td

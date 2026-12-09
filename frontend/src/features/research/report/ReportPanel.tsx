@@ -7,6 +7,7 @@ export default function ReportPanel({
   aux,
   fit = false,
   className = '',
+  bodyClassName = 'p-3',
   children,
 }: {
   title: string;
@@ -14,6 +15,8 @@ export default function ReportPanel({
   aux?: ReactNode;
   fit?: boolean;
   className?: string;
+  /** Padding of the body; a table with a sticky header needs none, so it sticks flush. */
+  bodyClassName?: string;
   children: ReactNode;
 }) {
   const titleId = useId();
@@ -42,7 +45,14 @@ export default function ReportPanel({
           </div>
         )}
       </div>
-      <div className={`flex-1 p-3 ${fit ? 'min-h-0 overflow-auto' : ''}`}>{children}</div>
+      {fit ? (
+        // A body that scrolls on its own must take keyboard focus, or rows below the fold are mouse-only.
+        <div role="group" aria-labelledby={titleId} tabIndex={0} className={`flex-1 ${bodyClassName} min-h-0 overflow-auto`}>
+          {children}
+        </div>
+      ) : (
+        <div className={`flex-1 ${bodyClassName}`}>{children}</div>
+      )}
     </section>
   );
 }

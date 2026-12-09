@@ -47,7 +47,7 @@ function QualityGroup({ run, quality }: { run: ResearchRun; quality: DataQuality
     <div
       role="group"
       aria-label="Data quality"
-      className="flex flex-col justify-center gap-1 px-3 py-1.5 border-l border-outline-variant/30 min-w-0"
+      className="flex-1 basis-[22rem] flex flex-col justify-center gap-1 px-3 py-1.5 border-l border-outline-variant/30 min-w-0"
     >
       <div className="flex items-center gap-2 font-label text-[10px] uppercase tracking-widest text-outline">
         Data <QualityDot quality={quality.overall} label="Overall" />
@@ -141,19 +141,24 @@ export default function ReportHeaderStrip({
       )}
 
       {(showStats || run.data_quality) && (
-        <div className="flex flex-wrap lg:flex-nowrap items-stretch">
+        // The 8 cells need about 88 px each; where they lack it, the quality group moves below them.
+        <div className="flex flex-wrap items-stretch">
           {showStats && (
-            <dl className="grid grid-cols-4 md:grid-cols-8 flex-1 min-w-0">
+            <dl className="grid grid-cols-4 md:grid-cols-8 flex-1 basis-[44rem] min-w-0">
               {HEADLINE.map(([short, key]) => {
                 const isFlagged = flagged.has(key);
+                const label = run.metrics.find((m) => m.key === key)?.label;
+                // The sector ETF the API names ("... vs XLK") is shorter and more exact than "sector".
+                const sector =
+                  key === 'excess_return_20_vs_sector' ? label?.match(/ vs ([A-Z][A-Z.]{0,9})$/)?.[1] : undefined;
                 return (
                   <div
                     key={key}
-                    title={run.metrics.find((m) => m.key === key)?.label ?? short}
-                    className={`px-3 py-1.5 border-l border-outline-variant/30 min-w-0 ${isFlagged ? 'bg-sev-warn/5' : ''}`}
+                    title={label ?? short}
+                    className={`px-2 py-1.5 border-l border-outline-variant/30 min-w-0 ${isFlagged ? 'bg-sev-warn/5' : ''}`}
                   >
                     <dt className="font-label text-[9px] uppercase tracking-widest text-outline whitespace-nowrap flex items-center gap-1">
-                      {short}
+                      {sector ? `vs ${sector} 20D` : short}
                       {isFlagged && (
                         <>
                           <span aria-hidden="true" className="material-symbols-outlined text-[11px] text-sev-warn">

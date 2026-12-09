@@ -39,7 +39,12 @@ export default function SourcesList({
 }) {
   const selectedRef = useRef<HTMLLIElement>(null);
   useEffect(() => {
-    selectedRef.current?.scrollIntoView?.({ block: 'nearest' });
+    const item = selectedRef.current;
+    item?.scrollIntoView?.({ block: 'nearest' });
+    // A tab switch unmounts the citation that was pressed; give the keyboard a place to land.
+    if (item && (document.activeElement === document.body || !document.activeElement)) {
+      item.focus({ preventScroll: true });
+    }
   }, [selectedEvidence]);
 
   if (run.sources.length === 0) {
@@ -107,11 +112,12 @@ export default function SourcesList({
               <li
                 key={s.evidence_id}
                 ref={selected ? selectedRef : undefined}
+                tabIndex={selected ? -1 : undefined}
                 data-evidence-id={s.evidence_id}
                 aria-current={selected || undefined}
                 className={`border px-2 py-1.5 ${selected ? 'border-l-2 border-outline bg-surface-container-highest' : 'border-outline-variant/25'}`}
               >
-                <div className="flex items-center gap-1.5 font-label text-[10px] text-outline min-w-0">
+                <div className="flex flex-wrap items-center gap-x-1.5 font-label text-[10px] text-outline min-w-0">
                   <span aria-hidden="true" className={`material-symbols-outlined text-[13px] ${t.colour}`}>
                     {t.icon}
                   </span>
