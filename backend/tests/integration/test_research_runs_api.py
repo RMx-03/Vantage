@@ -44,7 +44,9 @@ from app.repositories.users import UserRepository
 from app.services.data_stage import NEWS_POOL_LIMIT
 from app.services.policy import PolicyResult
 from app.services.run_executor import RunExecutor, get_run_executor
-from app.providers.registry import build_interpretation_provider
+from app.providers.fixture_provider import FixtureProvider
+from app.providers.llm import DisabledInterpretationProvider
+from app.providers.registry import ProviderSet, build_interpretation_provider
 from tests.run_helpers import run_to_completion
 from app.agents.research_graph import create_research_graph
 
@@ -662,6 +664,237 @@ def test_get_cross_user_returns_404(
     owner_resp = client.get(f"/api/v1/research-runs/{run_id}", headers=auth_headers)
     assert owner_resp.status_code == 200
     assert owner_resp.json()["run_id"] == run_id
+
+
+def test_price_window_owner_gets_stored_series(
+    client: TestClient, executor: RunExecutor, auth_headers: dict
+) -> None:
+    run_id = _complete(client, executor, auth_headers)["run_id"]
+    response = client.get(
+        f"/api/v1/research-runs/{run_id}/price-window", headers=auth_headers
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body) == {
+        "run_id",
+        "symbol",
+        "adjustment_state",
+        "sessions",
+        "market",
+        "sector",
+        "price_quality",
+        "volume_quality",
+        "market_status",
+        "sector_status",
+        "sector_symbol",
+    }
+    assert body["run_id"] == run_id
+    assert body["symbol"] == "AAPL"
+    assert body["adjustment_state"] == "split_adjusted"
+    assert len(body["sessions"]) == 25
+    assert set(body["sessions"][0]) == {"date", "close", "volume"}
+    dates = [s["date"] for s in body["sessions"]]
+    assert dates == sorted(dates)
+    assert body["sessions"][0]["close"] == 152.0
+    assert body["market"] is None and body["sector"] is None
+    assert body["price_quality"] == "fresh"
+    assert body["volume_quality"] == "fresh"
+    # SPY is always requested; this mock returned none. No filings, so no sector ETF.
+    assert body["market_status"] == "unavailable"
+    assert body["sector_status"] == "not_requested"
+    assert body["sector_symbol"] is None
+
+
+class _FilingsWithSic(FixtureProvider):
+    def __init__(self, sic_code: str) -> None:
+        super().__init__()
+        self.sic_code = sic_code
+
+    def fetch_filing_evidence(self, *args: Any, **kwargs: Any) -> Any:
+        snapshot = super().fetch_filing_evidence(*args, **kwargs)
+        return snapshot.model_copy(update={"sic_code": self.sic_code})
+
+
+def _window_with_filings(
+    client: TestClient,
+    executor: RunExecutor,
+    headers: dict,
+    tracking_repo: Any,
+    market: Any,
+    news: Any,
+    sic_code: str,
+) -> dict:
+    service = ResearchRunService(
+        repo=tracking_repo,
+        providers=ProviderSet(
+            market=market,
+            news=(news,),
+            filings=_FilingsWithSic(sic_code),
+            fundamentals=None,
+            macro=None,
+            crosscheck=None,
+            llm=DisabledInterpretationProvider(),
+            not_configured=("fundamentals", "macro", "crosscheck"),
+        ),
+    )
+    app.dependency_overrides[get_research_service] = lambda: service
+    run_id = _complete(client, executor, headers)["run_id"]
+    response = client.get(
+        f"/api/v1/research-runs/{run_id}/price-window", headers=headers
+    )
+    assert response.status_code == 200
+    return response.json()
+
+
+def test_price_window_names_a_requested_sector_that_returned_no_bars(
+    client: TestClient,
+    executor: RunExecutor,
+    auth_headers: dict,
+    tracking_repo: Any,
+    mock_market,
+    mock_news,
+) -> None:
+    # SIC 3571 maps to XLK, but the market mock returns no context bars.
+    body = _window_with_filings(
+        client, executor, auth_headers, tracking_repo, mock_market, mock_news, "3571"
+    )
+    assert body["sector"] is None
+    assert body["sector_status"] == "unavailable"
+    assert body["sector_symbol"] == "XLK"
+    assert body["market_status"] == "unavailable"
+
+
+def test_price_window_marks_an_unmapped_sector_as_not_requested(
+    client: TestClient,
+    executor: RunExecutor,
+    auth_headers: dict,
+    tracking_repo: Any,
+    mock_news,
+) -> None:
+    # The fixture market returns SPY bars; SIC 9999 maps to no sector ETF.
+    body = _window_with_filings(
+        client,
+        executor,
+        auth_headers,
+        tracking_repo,
+        FixtureProvider(),
+        mock_news,
+        "9999",
+    )
+    assert body["sector"] is None
+    assert body["sector_status"] == "not_requested"
+    assert body["sector_symbol"] is None
+    assert body["market"]["symbol"] == "SPY"
+    assert body["market_status"] == "available"
+
+
+def test_price_window_with_both_context_series_is_available(
+    client: TestClient,
+    executor: RunExecutor,
+    auth_headers: dict,
+    tracking_repo: Any,
+    mock_news,
+) -> None:
+    body = _window_with_filings(
+        client,
+        executor,
+        auth_headers,
+        tracking_repo,
+        FixtureProvider(),
+        mock_news,
+        "3571",
+    )
+    assert body["market_status"] == "available"
+    assert body["sector_status"] == "available"
+    assert body["sector_symbol"] == "XLK"
+    assert body["sector"]["symbol"] == "XLK"
+
+
+def test_price_window_other_owner_gets_the_same_404_as_get_run(
+    client: TestClient,
+    executor: RunExecutor,
+    auth_headers: dict,
+    other_auth_headers: dict,
+) -> None:
+    run_id = _complete(client, executor, auth_headers)["run_id"]
+    foreign = client.get(
+        f"/api/v1/research-runs/{run_id}/price-window", headers=other_auth_headers
+    )
+    reference = client.get(
+        f"/api/v1/research-runs/{run_id}", headers=other_auth_headers
+    )
+    assert foreign.status_code == 404
+    assert foreign.content == reference.content
+    assert foreign.json()["detail"]["code"] == "RUN_NOT_FOUND"
+    unknown = client.get(
+        f"/api/v1/research-runs/{uuid4()}/price-window", headers=auth_headers
+    )
+    assert unknown.status_code == 404
+    assert unknown.content == foreign.content
+
+
+def test_price_window_without_snapshot_is_unavailable_to_owner_only(
+    client: TestClient,
+    executor: RunExecutor,
+    auth_headers: dict,
+    other_auth_headers: dict,
+    mock_market,
+) -> None:
+    mock_market.fetch_daily_snapshot.side_effect = VantageError(
+        code="MARKET_DATA_PROVIDER_FAILED",
+        safe_message="Failed to retrieve market prices.",
+    )
+    run_id = _complete(client, executor, auth_headers)["run_id"]
+    url = f"/api/v1/research-runs/{run_id}/price-window"
+
+    owner = client.get(url, headers=auth_headers)
+    assert owner.status_code == 404
+    assert owner.json()["detail"]["code"] == "PRICE_WINDOW_UNAVAILABLE"
+
+    # A foreign caller must not learn that the run exists or lacks a snapshot.
+    foreign = client.get(url, headers=other_auth_headers)
+    reference = client.get(
+        f"/api/v1/research-runs/{run_id}", headers=other_auth_headers
+    )
+    assert foreign.status_code == 404
+    assert foreign.json()["detail"]["code"] == "RUN_NOT_FOUND"
+    assert foreign.content == reference.content
+
+
+def test_price_window_of_a_run_that_failed_after_its_snapshot_is_unavailable(
+    client: TestClient,
+    executor: RunExecutor,
+    auth_headers: dict,
+    service: ResearchRunService,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    graph = MagicMock()
+    graph.invoke.side_effect = RuntimeError("workflow stopped after the snapshot")
+    monkeypatch.setattr(service, "workflow", graph)
+    body = _complete(client, executor, auth_headers)
+    assert body["workflow_status"] == "failed"
+    with SessionFactory() as session:
+        snapshots = session.execute(
+            text(
+                "SELECT count(*) FROM vantage_app.research_snapshots s "
+                "JOIN vantage_app.research_runs r ON r.id = s.run_id "
+                "WHERE r.public_id = :public_id"
+            ),
+            {"public_id": body["run_id"]},
+        ).scalar_one()
+    assert snapshots == 1
+
+    response = client.get(
+        f"/api/v1/research-runs/{body['run_id']}/price-window", headers=auth_headers
+    )
+    assert response.status_code == 404
+    assert response.json()["detail"]["code"] == "PRICE_WINDOW_UNAVAILABLE"
+
+
+def test_price_window_requires_a_session(client: TestClient) -> None:
+    app.dependency_overrides.pop(get_current_user)
+    response = client.get(f"/api/v1/research-runs/{uuid4()}/price-window")
+    assert response.status_code == 401
 
 
 def test_list_owned_pagination(

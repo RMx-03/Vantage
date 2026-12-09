@@ -2,7 +2,7 @@ import base64
 from dataclasses import dataclass
 from datetime import UTC, datetime
 import json
-from typing import Any, cast
+from typing import Any, Literal, cast
 from uuid import UUID, uuid4
 
 from sqlalchemy import and_, or_, select, update
@@ -29,6 +29,7 @@ from app.domain.research import (
     NewsSnapshot,
     PriceCrossCheckSnapshot,
     OverallQuality,
+    PriceWindow,
     ProviderRecord,
     Reason,
     ResearchMetric,
@@ -38,6 +39,7 @@ from app.domain.research import (
     SnapshotProvenance,
     VersionInfo,
     WorkflowStatus,
+    build_price_window,
 )
 from app.domain.urls import safe_stored_url
 from app.services.snapshots import combined_snapshot_hash
@@ -412,6 +414,39 @@ class ResearchRunRepository:
             if row is None:
                 return None
             return self._row_to_domain(row)
+
+    def get_price_window_owned(
+        self, *, user_id: UUID, public_id: UUID
+    ) -> PriceWindow | None | Literal["no_snapshot"]:
+        """None: no such run for this owner. "no_snapshot": owned, but not a
+        succeeded run with stored bars. A running or failed run can already hold
+        a snapshot, but without metrics its context statuses would be wrong."""
+        with SessionFactory() as session:
+            row = session.scalars(
+                select(ResearchRunRow)
+                .options(selectinload(ResearchRunRow.snapshot))
+                .where(
+                    ResearchRunRow.public_id == public_id,
+                    ResearchRunRow.user_id == user_id,
+                )
+            ).first()
+            if row is None:
+                return None
+            snap = row.snapshot
+            if (
+                row.workflow_status != WorkflowStatus.SUCCEEDED.value
+                or snap is None
+                or not snap.price_bars
+            ):
+                return "no_snapshot"
+            return build_price_window(
+                row.public_id,
+                row.symbol,
+                snap.price_bars,
+                snap.context_bars,
+                quality=snap.quality,
+                metrics=row.metrics,
+            )
 
     def list_owned(
         self,

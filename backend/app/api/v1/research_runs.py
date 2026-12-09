@@ -20,7 +20,12 @@ from app.domain.errors import (
     SafeError,
     VantageError,
 )
-from app.domain.research import ResearchRun, ResearchRunPage, ResearchRunRequest
+from app.domain.research import (
+    PriceWindow,
+    ResearchRun,
+    ResearchRunPage,
+    ResearchRunRequest,
+)
 from app.repositories.research_runs import ResearchRunRepository
 from app.services.research_run import ResearchRunService
 from app.services.run_executor import RunExecutor, get_run_executor
@@ -109,6 +114,35 @@ def get_run(
             ).model_dump(),
         )
     return run
+
+
+@router.get("/{run_id}/price-window", response_model=PriceWindow)
+def get_price_window(
+    run_id: UUID,
+    user: AuthenticatedUser = Depends(get_current_user),
+    repo: ResearchRunRepository = Depends(get_research_repository),
+) -> PriceWindow:
+    """
+    The run's stored 21-session adjusted closes and volume, with SPY and sector
+    closes aligned by date. Owner-scoped exactly like GET /research-runs/{run_id}.
+    """
+    window = repo.get_price_window_owned(user_id=user.id, public_id=run_id)
+    if window is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=SafeError(
+                code="RUN_NOT_FOUND", message="Research run was not found."
+            ).model_dump(),
+        )
+    if window == "no_snapshot":
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=SafeError(
+                code="PRICE_WINDOW_UNAVAILABLE",
+                message="This run has no stored price window.",
+            ).model_dump(),
+        )
+    return window
 
 
 @router.get("", response_model=ResearchRunPage)
