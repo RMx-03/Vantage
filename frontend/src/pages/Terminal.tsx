@@ -1,14 +1,32 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { useLocation, useMatch, Outlet } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { getResearchRun } from '../api/researchRuns';
 import { useAuth } from '../context/AuthContext';
+import { useDisplayPreference } from '../lib/displayPreferences';
+import { reportModesEnabled } from '../lib/flags';
 import type { ResearchRun } from '../types/research';
 import { MicroLabel } from '../components/ui';
 import SideNav from '../components/nav/SideNav';
 import BottomNav from '../components/nav/BottomNav';
 import VerificationBanner from '../components/VerificationBanner';
+
+/**
+ * Blue/orange swaps the direction tokens app-wide; green/red is the stylesheet default. A layout
+ * effect, so the first paint already uses the saved colours. Mounted only with the flag on.
+ */
+function DirectionTheme() {
+  const direction = useDisplayPreference('direction');
+  useLayoutEffect(() => {
+    if (direction !== 'blueorange') return;
+    document.documentElement.dataset.dir = direction;
+    return () => {
+      delete document.documentElement.dataset.dir;
+    };
+  }, [direction]);
+  return null;
+}
 
 export default function Terminal() {
   const { pathname } = useLocation();
@@ -54,6 +72,7 @@ export default function Terminal() {
 
   return (
     <div className="dark font-body text-on-background selection:bg-primary selection:text-on-primary h-screen overflow-hidden flex flex-col bg-[#0e0e0e]">
+      {reportModesEnabled() && <DirectionTheme />}
       {/* TopAppBar Shell */}
       <header className="bg-surface-dim text-on-surface font-headline border-b border-outline-variant/30 w-full z-50 shrink-0">
         <div className="w-full px-5 relative flex items-center justify-between h-14">

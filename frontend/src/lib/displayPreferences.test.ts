@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, renderHook } from '@testing-library/react';
 import { reportModesEnabled } from './flags';
-import { readDisplayPreferences, writeDisplayPreferences } from './displayPreferences';
+import { readDisplayPreferences, useDisplayPreference, writeDisplayPreferences } from './displayPreferences';
 
 const defaults = { direction: 'greenred', mode: 'A' };
 
@@ -54,5 +55,25 @@ describe('reportModesEnabled', () => {
     expect(reportModesEnabled()).toBe(false);
     vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
     expect(reportModesEnabled()).toBe(true);
+  });
+});
+
+describe('useDisplayPreference', () => {
+  it('reads the stored value, and defaults for an invalid one', () => {
+    localStorage.setItem('vantage:display', '{"direction":"blueorange","mode":"Z"}');
+    expect(renderHook(() => useDisplayPreference('direction')).result.current).toBe('blueorange');
+    expect(renderHook(() => useDisplayPreference('mode')).result.current).toBe('A');
+  });
+
+  it('follows writes in this tab and storage events from other tabs', () => {
+    const { result } = renderHook(() => useDisplayPreference('mode'));
+    act(() => writeDisplayPreferences({ mode: 'D' }));
+    expect(result.current).toBe('D');
+
+    localStorage.setItem('vantage:display', '{"mode":"B"}');
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'vantage:display' }));
+    });
+    expect(result.current).toBe('B');
   });
 });

@@ -34,6 +34,20 @@ describe('research colour tokens', () => {
   });
 });
 
+describe('direction themes inside an element', () => {
+  // Settings previews pin each theme locally, whatever <html> uses.
+  it('applies blue/orange to any element that carries data-dir, not only the root', () => {
+    expect(css).toMatch(/:root\[data-dir="blueorange"\],\s*\[data-dir="blueorange"\]\s*\{/);
+  });
+
+  it('pins green/red back to the default tokens', () => {
+    const pin = block('[data-dir="greenred"]');
+    expect(pin).toContain('--color-pos: #5fc79a;');
+    expect(pin).toContain('--color-neg: #ef7f78;');
+    expect(pin.match(/--color-/g)).toHaveLength(2);
+  });
+});
+
 describe('scrollbars', () => {
   it('draws no track, so the bar sits on any surface', () => {
     expect(block('::-webkit-scrollbar-track')).toContain('background: transparent');

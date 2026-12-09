@@ -2,6 +2,8 @@ import { NavLink, useParams, Navigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '../context/AuthContext';
 import ResearchHistory from '../features/research/ResearchHistory';
+import { reportModesEnabled } from '../lib/flags';
+import DisplaySettings from './DisplaySettings';
 
 const isTest = import.meta.env?.MODE === 'test';
 
@@ -9,12 +11,14 @@ const TABS = [
   { slug: 'profile', label: 'User Profile' },
   { slug: 'runs', label: 'Research Run Log' },
 ] as const;
+const DISPLAY_TAB = { slug: 'display', label: 'Display' } as const;
 
 export default function UserSettingsPanel() {
   const { user, signOut } = useAuth();
   const { tab } = useParams<{ tab: string }>();
+  const tabs = reportModesEnabled() ? [...TABS, DISPLAY_TAB] : TABS;
 
-  if (tab !== 'profile' && tab !== 'runs') {
+  if (!tabs.some((t) => t.slug === tab)) {
     return <Navigate to="/app/settings/profile" replace />;
   }
 
@@ -37,7 +41,7 @@ export default function UserSettingsPanel() {
 
         {/* Internal Tabs - Baseline Aligned to Prevent Jitter */}
         <div className="flex gap-8 border-b border-outline-variant/30">
-          {TABS.map((t) => (
+          {tabs.map((t) => (
             <NavLink
               key={t.slug}
               to={`/app/settings/${t.slug}`}
@@ -142,6 +146,18 @@ export default function UserSettingsPanel() {
                 </div>
                 <ResearchHistory />
               </section>
+            </motion.div>
+          )}
+
+          {tab === 'display' && (
+            <motion.div
+              key="display"
+              initial={isTest ? false : { opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={isTest ? undefined : { opacity: 0, y: -4 }}
+              transition={{ duration: 0.15, ease: 'easeOut' }}
+            >
+              <DisplaySettings />
             </motion.div>
           )}
         </AnimatePresence>

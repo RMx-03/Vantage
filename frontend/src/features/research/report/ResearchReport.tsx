@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { readDisplayPreferences } from '../../../lib/displayPreferences';
+import { useDisplayPreference } from '../../../lib/displayPreferences';
 import type { ReportMode, ResearchRun } from '../../../types/research';
 import RunningPanel from '../RunningPanel';
 import ReceiptDrawer from './ReceiptDrawer';
@@ -41,8 +41,9 @@ export default function ResearchReport({
   const selection = useReportSelection();
   const [receiptOpen, setReceiptOpen] = useState(false);
   const fits = useFitsViewport();
-  // Read, never stored: ResearchReport remounts per run, so a session choice lives above it.
-  const effectiveMode = fits ? (mode ?? readDisplayPreferences().mode) : 'D';
+  // The saved mode follows Settings live; a session choice lives above, as this remounts per run.
+  const savedMode = useDisplayPreference('mode');
+  const effectiveMode = fits ? (mode ?? savedMode) : 'D';
   const Layout = LAYOUTS[effectiveMode];
 
   return (

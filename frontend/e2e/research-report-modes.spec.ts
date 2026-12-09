@@ -475,3 +475,39 @@ test.describe('Research report, header mode buttons', () => {
     await expect(modes.getByRole('button', { name: 'Quadrants' })).toBeDisabled();
   });
 });
+
+test.describe('Settings › Display (report-modes flag on)', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test('saves the direction colours and the default mode across a reload', async ({ page }, info) => {
+    await installFinishedRuns(page);
+    await page.goto('/app/settings/display');
+    await expect(page.getByRole('heading', { name: 'Display preferences' })).toBeVisible();
+    await expect(page.locator('html')).not.toHaveAttribute('data-dir');
+    await page.screenshot({ path: info.outputPath('display-greenred.png'), fullPage: true });
+
+    // The radios are visually hidden; their cards are the labels.
+    await page.getByText('Blue / orange', { exact: true }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-dir', 'blueorange');
+    await page.getByText('Stacked', { exact: true }).click();
+
+    await page.reload();
+    await expect(page.getByRole('radio', { name: 'Blue / orange' })).toBeChecked();
+    await expect(page.getByRole('radio', { name: 'Stacked' })).toBeChecked();
+    await expect(page.locator('html')).toHaveAttribute('data-dir', 'blueorange');
+    // Each preview keeps its own colours, whatever <html> uses.
+    const up = (dir: string) => page.locator(`span[data-dir="${dir}"] .text-pos`);
+    await expect(up('greenred')).toHaveCSS('color', 'rgb(95, 199, 154)'); // #5fc79a
+    await expect(up('blueorange')).toHaveCSS('color', 'rgb(122, 179, 255)'); // #7ab3ff
+    await page.screenshot({ path: info.outputPath('display-blueorange.png'), fullPage: true });
+
+    // The saved default mode: the report opens stacked although the screen fits A.
+    await page.goto(`/app/research/${msReviewRunV3.run_id}`);
+    await expect(page.getByRole('heading', { level: 1, name: 'MS', exact: true })).toBeVisible({ timeout: 15_000 });
+    for (const name of ['Why this result?', 'Metrics', 'AI interpretation', 'Sources']) {
+      await expect(page.getByRole('heading', { level: 2, name })).toBeVisible();
+    }
+    await expect(page.getByRole('tablist')).toHaveCount(0);
+    await expect(page.locator('html')).toHaveAttribute('data-dir', 'blueorange');
+  });
+});
