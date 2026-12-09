@@ -133,7 +133,7 @@ export default function PriceWindowPanel({
       }
     >
       {/* The same box in every state, so the report never shifts when the query settles. */}
-      <div data-testid="price-window-body" className={`flex flex-col ${fit ? 'h-full' : 'h-[300px]'}`}>
+      <div data-testid="price-window-body" className={`flex flex-col ${fit ? 'min-h-full' : 'h-[300px]'}`}>
         {data ? (
           <PriceChart
             run={run}
@@ -205,9 +205,13 @@ function PriceChart({
   const H = Math.max(100, Math.floor(size.height));
   const PL = 2;
   const PR = 44;
+  // Below 180 px the lanes and volume pane shrink with the box, so the price lines keep room;
+  // from 180 px up the geometry is fixed. A lane never drops below 11 px, so counts stay legible.
+  const shrink = Math.min(1, H / 180);
+  const pitch = Math.max(11, Math.round(13 * shrink)); // one evidence lane; its marker is 2 px shorter
   const vb1 = H - 14;
-  const vb0 = vb1 - Math.max(18, Math.round(H * 0.13));
-  const laneTop = vb0 - 42;
+  const vb0 = vb1 - Math.max(8, Math.round(Math.max(18, Math.round(H * 0.13)) * shrink));
+  const laneTop = vb0 - (3 * pitch + 3);
   const y0 = 6;
   const y1 = laneTop - 6;
   const step = (W - PL - PR) / Math.max(1, n - 1);
@@ -329,7 +333,9 @@ function PriceChart({
           {INSUFFICIENT}
         </p>
       )}
-      <div ref={box} className="flex-1 min-h-0 w-full mt-1 overflow-hidden">
+      {/* Never shorter than the chart's 100 px floor: a box that small makes the panel body scroll, never clips.
+          The SVG is absolute so its drawn size never feeds back into the box it is measured from. */}
+      <div ref={box} className="relative flex-1 min-h-[100px] w-full mt-1">
         <svg
           role="group"
           aria-label={`${w.symbol} price window, ${n} sessions, with SPY, ${sectorName}, volume and evidence markers. Arrow keys read each session.`}
@@ -339,7 +345,7 @@ function PriceChart({
           onMouseMove={onMouseMove}
           onMouseLeave={() => setActive(null)}
           onKeyDown={onKeyDown}
-          className="block focus:outline focus:outline-1 focus:outline-outline font-label text-[9px]"
+          className="absolute left-0 top-0 block focus:outline focus:outline-1 focus:outline-outline font-label text-[9px]"
         >
           {band && (
             <rect
@@ -369,7 +375,7 @@ function PriceChart({
             <line x1={PL} x2={W - PR} y1={y(0)} y2={y(0)} strokeDasharray="2 3" className="stroke-outline-variant" />
           )}
           {Object.values(LANES).map((l) => (
-            <text key={l.lane} x={W - PR + 12} y={laneTop + l.row * 13 + 9} className="fill-outline">
+            <text key={l.lane} x={W - PR + 12} y={laneTop + l.row * pitch + pitch - 4} className="fill-outline">
               {l.lane}
             </text>
           ))}
@@ -445,7 +451,7 @@ function PriceChart({
           {groups.map((g) => {
             const lane = LANES[g.type] ?? LANES.news;
             const cx = x(g.index);
-            const cy = laneTop + lane.row * 13;
+            const cy = laneTop + lane.row * pitch;
             const on = g.items.some((e) => e.evidence_id === selectedEvidence);
             const label = `${g.items.length} ${g.items.length === 1 ? lane.one : lane.many} on ${day(dates[g.index])}`;
             return (
@@ -468,11 +474,11 @@ function PriceChart({
                   x={cx - 6}
                   y={cy}
                   width={12}
-                  height={11}
+                  height={pitch - 2}
                   strokeWidth={1.5}
                   className={`${lane.fill} ${on ? 'stroke-on-surface' : 'stroke-transparent'}`}
                 />
-                <text x={cx} y={cy + 9} textAnchor="middle" className="fill-surface font-bold">
+                <text x={cx} y={cy + pitch - 4} textAnchor="middle" className="fill-surface font-bold">
                   {g.items.length}
                 </text>
               </g>

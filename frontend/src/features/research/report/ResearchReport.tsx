@@ -4,11 +4,15 @@ import type { ReportMode, ResearchRun } from '../../../types/research';
 import RunningPanel from '../RunningPanel';
 import ReceiptDrawer from './ReceiptDrawer';
 import ReportHeaderStrip from './ReportHeaderStrip';
+import QuadrantsLayout from './layouts/QuadrantsLayout';
+import SnapshotSheetLayout from './layouts/SnapshotSheetLayout';
 import StackedLayout from './layouts/StackedLayout';
 import WorkstationLayout from './layouts/WorkstationLayout';
 import { previousRun } from './previousRun';
 import { useFitsViewport } from './useFitsViewport';
 import { useReportSelection } from './useReportSelection';
+
+const LAYOUTS = { A: WorkstationLayout, B: QuadrantsLayout, C: SnapshotSheetLayout, D: StackedLayout };
 
 /**
  * The flagged research report: header strip, then the panels in a layout. Selection and the
@@ -21,6 +25,7 @@ export default function ResearchReport({
   exhausted,
   onCheckAgain,
   mode,
+  onModeChange,
 }: {
   run: ResearchRun;
   /** The workspace's already-loaded history; "Δ prev" reads it and makes no request. */
@@ -30,18 +35,26 @@ export default function ResearchReport({
   onCheckAgain: () => void;
   /** Overrides the saved preference for this session; it is never written back. */
   mode?: ReportMode;
+  /** The header's mode buttons call this; the caller keeps the choice for the session. */
+  onModeChange?: (mode: ReportMode) => void;
 }) {
   const selection = useReportSelection();
   const [receiptOpen, setReceiptOpen] = useState(false);
   const fits = useFitsViewport();
   // Read, never stored: ResearchReport remounts per run, so a session choice lives above it.
   const effectiveMode = fits ? (mode ?? readDisplayPreferences().mode) : 'D';
-  // shortcut: B and C render the Workstation until PR 6 adds their layouts.
-  const Layout = effectiveMode === 'D' ? StackedLayout : WorkstationLayout;
+  const Layout = LAYOUTS[effectiveMode];
 
   return (
     <>
-      <ReportHeaderStrip run={run} historical={historical} onOpenReceipt={() => setReceiptOpen(true)} />
+      <ReportHeaderStrip
+        run={run}
+        historical={historical}
+        onOpenReceipt={() => setReceiptOpen(true)}
+        mode={effectiveMode}
+        fits={fits}
+        onModeChange={onModeChange}
+      />
       {run.workflow_status === 'running' ? (
         <RunningPanel run={run} exhausted={exhausted} onCheckAgain={onCheckAgain} />
       ) : (

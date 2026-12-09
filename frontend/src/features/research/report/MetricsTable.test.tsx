@@ -77,6 +77,32 @@ describe('MetricsTable', () => {
     expect(rowOf('20-session annualized volatility')).toHaveClass('bg-surface-container-highest');
   });
 
+  it('keeps the severity icon outside the truncating label, so a narrow column never cuts it', () => {
+    renderTable(msReviewRunV3, { narrow: true, onSelectReason: vi.fn() });
+    const text = screen.getByText('20-session annualized volatility');
+    const icon = within(rowOf('20-session annualized volatility')).getByText('warning');
+    expect(text).toHaveClass('truncate');
+    expect(text).not.toContainElement(icon);
+    expect(icon).toHaveClass('shrink-0');
+    // The label still leads, as in A and D.
+    expect(text.compareDocumentPosition(icon) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('scrolls the selected reason’s first row into view', () => {
+    const scroll = vi.fn();
+    window.HTMLElement.prototype.scrollIntoView = scroll;
+    try {
+      const { rerender } = renderTable(msReviewRunV3);
+      expect(scroll).not.toHaveBeenCalled();
+      rerender(<MetricsTable run={msReviewRunV3} previous={null} selectedReason="ELEVATED_VOLATILITY" />);
+      expect(scroll).toHaveBeenCalledWith({ block: 'nearest' });
+      expect(scroll.mock.contexts.at(-1)).toBe(rowOf('20-session annualized volatility'));
+    } finally {
+      // @ts-expect-error jsdom has no scrollIntoView; restore that
+      delete window.HTMLElement.prototype.scrollIntoView;
+    }
+  });
+
   it('keeps a reason metric the run lacks as a Not configured row', () => {
     renderTable(msftInformationalRunV3);
     const row = rowOf('price_crosscheck_max_deviation');

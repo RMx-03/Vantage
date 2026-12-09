@@ -26,7 +26,8 @@ export const initialSelection: ReportSelection = {
   reason: null,
   evidence: null,
   filter: 'all',
-  tab: 'ai',
+  // B and C open on their reasons tab; A has none and resolves to its first (AI).
+  tab: 'why',
 };
 
 /** Whether a Sources filter keeps an evidence item. */
