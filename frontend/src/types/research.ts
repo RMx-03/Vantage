@@ -171,3 +171,23 @@ export interface DisplayPreferences {
   direction: DirectionTheme;
   mode: ReportMode;
 }
+export interface PriceWindowSession {
+  date: string;
+  close: number; // close = adjusted close
+  volume: number;
+}
+export interface PriceWindow {
+  run_id: string;
+  symbol: string;
+  adjustment_state: 'split_adjusted' | 'split_and_dividend_adjusted' | 'unadjusted';
+  sessions: PriceWindowSession[];
+  market: { symbol: 'SPY'; closes: (number | null)[] } | null; // aligned to sessions
+  sector: { symbol: string; closes: (number | null)[] } | null; // aligned to sessions
+  price_quality: ComponentQuality;
+  volume_quality: ComponentQuality;
+  market_status: ContextStatus; // SPY
+  sector_status: ContextStatus;
+  sector_symbol: string | null; // the requested ETF, set even when unavailable; null when not requested
+}
+/** available: at least one aligned close; unavailable: requested, none came back; not_requested: never fetched. */
+export type ContextStatus = 'available' | 'unavailable' | 'not_requested';

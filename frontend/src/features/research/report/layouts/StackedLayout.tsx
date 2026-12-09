@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import { formatUtcDate } from '../../dateFormatters';
 import InterpretationBody from '../InterpretationBody';
 import MetricsTable from '../MetricsTable';
+import PriceWindowPanel from '../PriceWindowPanel';
 import ReasonsList from '../ReasonsList';
 import ReportPanel from '../ReportPanel';
 import SourcesList from '../SourcesList';
@@ -18,6 +19,7 @@ export default function StackedLayout({ run, previous, selection: s }: LayoutPro
   };
   return (
     <div className="flex flex-col gap-3">
+      <PriceWindowPanel run={run} selectedEvidence={sel.evidence} onSelectEvidence={s.selectEvidence} />
       <ReportPanel title="Why this result?" icon="help" aux={run.versions.policy}>
         <ReasonsList
           run={run}
