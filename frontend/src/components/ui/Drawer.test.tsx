@@ -34,4 +34,16 @@ describe('Drawer', () => {
     render(<Drawer open onClose={vi.fn()} title="History"><button>inside</button></Drawer>);
     expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement | null);
   });
+
+  it('shows the history icon by default and a given icon instead when passed', () => {
+    const { rerender } = render(<Drawer open onClose={vi.fn()} title="History"><p>body</p></Drawer>);
+    expect(screen.getByRole('dialog').querySelector('.lucide-history')).toBeInTheDocument();
+    rerender(
+      <Drawer open onClose={vi.fn()} title="Receipt" icon={<span data-testid="custom-icon" />}>
+        <p>body</p>
+      </Drawer>,
+    );
+    expect(screen.getByTestId('custom-icon')).toBeInTheDocument();
+    expect(screen.getByRole('dialog').querySelector('.lucide-history')).not.toBeInTheDocument();
+  });
 });

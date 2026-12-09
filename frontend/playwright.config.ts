@@ -19,20 +19,41 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
+      testIgnore: /research-report-modes\.spec\.ts/,
       use: {
         ...devices['Desktop Chrome'],
         channel: process.env.CI ? undefined : 'chrome',
       },
     },
+    {
+      // The flagged report: a second dev server with the report-modes flag on.
+      name: 'report-modes',
+      testMatch: /research-report-modes\.spec\.ts/,
+      use: {
+        ...devices['Desktop Chrome'],
+        channel: process.env.CI ? undefined : 'chrome',
+        baseURL: 'http://localhost:5174',
+      },
+    },
   ],
   webServer: externalServer
     ? undefined
-    : {
-        command: 'npm run dev',
-        url: 'http://localhost:5173',
-        reuseExistingServer: !process.env.CI,
-        timeout: 120000,
-        // The workbench ships dark; its journey needs the flag on the dev server.
-        env: { VITE_RESEARCH_WORKBENCH_ENABLED: 'true' },
-      },
+    : [
+        {
+          command: 'npm run dev',
+          url: 'http://localhost:5173',
+          reuseExistingServer: !process.env.CI,
+          timeout: 120000,
+          // The workbench ships dark; its journey needs the flag on the dev server.
+          // The report-modes flag stays off here, so the legacy journey sees today's report.
+          env: { VITE_RESEARCH_WORKBENCH_ENABLED: 'true', VITE_RESEARCH_REPORT_MODES_ENABLED: 'false' },
+        },
+        {
+          command: 'npm run dev -- --port 5174 --strictPort',
+          url: 'http://localhost:5174',
+          reuseExistingServer: !process.env.CI,
+          timeout: 120000,
+          env: { VITE_RESEARCH_WORKBENCH_ENABLED: 'true', VITE_RESEARCH_REPORT_MODES_ENABLED: 'true' },
+        },
+      ],
 });

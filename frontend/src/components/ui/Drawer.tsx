@@ -11,11 +11,13 @@ export default function Drawer({
   open,
   onClose,
   title,
+  icon = <History className="w-4 h-4 text-primary" />,
   children,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
+  icon?: ReactNode;
   children: ReactNode;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -96,7 +98,7 @@ export default function Drawer({
             <div className="flex items-center justify-between px-6 py-5 border-b border-outline-variant bg-surface-container-high shrink-0">
               <div className="flex items-center gap-2.5">
                 <div className="p-1.5 bg-surface-container-highest border border-outline-variant text-primary">
-                  <History className="w-4 h-4 text-primary" />
+                  {icon}
                 </div>
                 <h2
                   id={titleId}

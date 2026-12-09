@@ -14,6 +14,8 @@ export default defineConfig({
     include: ['src/**/*.{test,spec}.{ts,tsx}'],
     exclude: ['e2e/**', 'node_modules/**'],
     pool: 'forks',
+    // A developer's .env must not switch the report-modes flag on under the legacy workspace tests.
+    env: { VITE_RESEARCH_REPORT_MODES_ENABLED: 'false' },
     // Typing tests run ~1 s alone; a loaded CI runner stretches them past the 5 s default.
     testTimeout: 20_000,
     coverage: {

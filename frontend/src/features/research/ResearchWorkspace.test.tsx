@@ -7,6 +7,7 @@ import ResearchWorkspace from './ResearchWorkspace';
 import { AuthProvider } from '../../context/AuthContext';
 import * as api from '../../api/researchRuns';
 import { historicalRun, informationalRun } from '../../test/fixtures';
+import { msReviewRunV3, msRunning, msftInformationalRunV3 } from '../../test/fixtures';
 
 import { renderWithRouter } from '../../test/renderWithRouter';
 import { Route, Routes } from 'react-router-dom';
@@ -794,5 +795,123 @@ describe('ResearchWorkspace asynchronous runs', () => {
     await advance(1500);
     expect(screen.getByText(informationalRun.summary!)).toBeVisible();
     expect(screen.queryByText(/Failed to load research run/)).not.toBeInTheDocument();
+  });
+});
+
+describe('ResearchWorkspace report modes flag', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockSignedIn({ id: 'user-a', email: 'test@example.com', email_verified: true });
+    authMock.user = { id: 'user-a', email: 'test@example.com' };
+    authMock.useRealProvider = false;
+    vi.mocked(api.listResearchRuns).mockResolvedValue({ items: [msftInformationalRunV3], next_cursor: null });
+    vi.mocked(api.getResearchRun).mockResolvedValue(msReviewRunV3);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const openRun = () => renderWorkspace({ route: `/app/research/${msReviewRunV3.run_id}` });
+
+  it('renders today’s ResearchResult while the flag is off', async () => {
+    vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'false');
+    openRun();
+    expect(await screen.findByRole('heading', { name: 'Run details' })).toBeInTheDocument();
+    expect(screen.getByText('Agentic Quant Terminal')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Receipt/ })).not.toBeInTheDocument();
+  });
+
+  it('renders the workspace bar and the stacked report for an open run while the flag is on', async () => {
+    vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
+    openRun();
+    expect(await screen.findByRole('region', { name: 'Why this result?' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Metrics' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Receipt/ })).toBeInTheDocument();
+    expect(screen.getByLabelText('US equity symbol')).toBeInTheDocument();
+    expect(screen.queryByText('Agentic Quant Terminal')).not.toBeInTheDocument();
+    // Run details moved into the Receipt drawer.
+    expect(screen.queryByRole('heading', { name: 'Run details' })).not.toBeInTheDocument();
+  });
+
+  it('renders today’s hero while the flag is on and no run is open', () => {
+    vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
+    renderWorkspace();
+    expect(screen.getByText('Agentic Quant Terminal')).toBeInTheDocument();
+    expect(screen.getByText(/Enter a US equity symbol above/)).toBeInTheDocument();
+  });
+
+  it('marks a run opened from the route as historical', async () => {
+    vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
+    openRun();
+    expect(await screen.findByText('Historical run result')).toBeInTheDocument();
+  });
+
+  it('wires the workspace bar to the same submit, recent and history handlers', async () => {
+    vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
+    vi.mocked(api.createResearchRun).mockResolvedValueOnce(msftInformationalRunV3);
+    openRun();
+    await screen.findByRole('region', { name: 'Metrics' });
+
+    await userEvent.click(await screen.findByRole('button', { name: '$MSFT' }));
+    expect(screen.getByLabelText('US equity symbol')).toHaveValue('MSFT');
+
+    await userEvent.click(screen.getByRole('button', { name: 'View History' }));
+    expect(screen.getByRole('dialog', { name: 'Research History' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Close research history' }));
+
+    vi.mocked(api.getResearchRun).mockResolvedValue(msftInformationalRunV3);
+    await userEvent.click(screen.getByRole('button', { name: /Run research/i }));
+    expect(api.createResearchRun).toHaveBeenCalledWith('MSFT');
+    expect(await screen.findByRole('heading', { level: 1, name: 'MSFT' })).toBeInTheDocument();
+    expect(screen.queryByText('Historical run result')).not.toBeInTheDocument();
+  });
+
+  it('returns focus to View History after opening another run from the drawer', async () => {
+    vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
+    openRun();
+    await screen.findByRole('region', { name: 'Metrics' });
+
+    vi.mocked(api.getResearchRun).mockResolvedValue(msftInformationalRunV3);
+    await userEvent.click(screen.getByRole('button', { name: 'View History' }));
+    await userEvent.click(await screen.findByRole('link', { name: /MSFT/ }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'MSFT' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'View History' })).toHaveFocus();
+  });
+
+  it('never renders the hero while a run opened by id loads', async () => {
+    vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
+    const pending = deferred<typeof msReviewRunV3>();
+    vi.mocked(api.getResearchRun).mockReturnValue(pending.promise);
+    openRun();
+    expect(screen.queryByText('Agentic Quant Terminal')).not.toBeInTheDocument();
+    expect(await screen.findByLabelText('US equity symbol')).toBeInTheDocument();
+    expect(screen.getByText('Loading research run...')).toBeInTheDocument();
+    expect(screen.queryByText('Agentic Quant Terminal')).not.toBeInTheDocument();
+
+    await act(async () => pending.resolve(msReviewRunV3));
+    expect(await screen.findByRole('region', { name: 'Metrics' })).toBeInTheDocument();
+    expect(screen.queryByText('Agentic Quant Terminal')).not.toBeInTheDocument();
+  });
+
+  it('shows a load failure inside the flagged workspace and retries it', async () => {
+    vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
+    vi.mocked(api.getResearchRun).mockRejectedValue(new Error('connection reset'));
+    openRun();
+    expect(await screen.findByText('Failed to load research run.')).toBeInTheDocument();
+    expect(screen.getByText('connection reset')).toBeInTheDocument();
+    expect(screen.getByLabelText('US equity symbol')).toBeInTheDocument();
+    expect(screen.queryByText('Agentic Quant Terminal')).not.toBeInTheDocument();
+
+    vi.mocked(api.getResearchRun).mockResolvedValue(msReviewRunV3);
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('region', { name: 'Metrics' })).toBeInTheDocument();
+  });
+
+  it('keeps the running panel for a running run while the flag is on', async () => {
+    vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
+    vi.mocked(api.getResearchRun).mockResolvedValue(msRunning);
+    openRun();
+    expect(await screen.findByText('Running research analysis for MS…')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'MS' })).toBeInTheDocument();
   });
 });

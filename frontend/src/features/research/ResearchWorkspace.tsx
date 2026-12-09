@@ -19,6 +19,18 @@ import SymbolSearchForm from './SymbolSearchForm';
 import ResearchStatusStrip from './ResearchStatusStrip';
 import { recentSymbols } from './runChrome';
 import { Drawer } from '../../components/ui';
+import { lazy, Suspense } from 'react';
+import { reportModesEnabled } from '../../lib/flags';
+import ReportLoadBoundary from './report/ReportLoadBoundary';
+
+// Lazy, so the flagged report's panels stay out of the entry chunk flag-off users load.
+const FlaggedReport = lazy(() => import('./report/FlaggedReport'));
+
+const loadingLine = (
+  <p role="status" className="h-9 flex items-center text-outline text-xs font-label uppercase tracking-[0.2em] animate-pulse">
+    Loading research run...
+  </p>
+);
 
 const SYMBOL_PATTERN = /^[A-Z][A-Z0-9.]{0,9}$/;
 
@@ -170,6 +182,75 @@ function OwnerWorkspace({
     navigate('/auth');
   };
 
+  // Keyed on the route, not the loaded run, so opening a run never flashes the hero.
+  if (reportModesEnabled() && runId) {
+    return (
+      <div className="w-full px-6 flex flex-col gap-3">
+        <ReportLoadBoundary resetKey={runId}>
+          <Suspense fallback={loadingLine}>
+            <FlaggedReport
+              bar={{
+                value: symbolInput,
+                onChange: setSymbolInput,
+                onSubmit: handleSubmit,
+                recent,
+                onPickRecent: setSymbolInput,
+                submitting: mutation.isPending,
+                valid: isValidSymbol,
+                onViewHistory: () => setShowHistory(!showHistory),
+              }}
+              report={
+                selectedRun && !showRouteRunError
+                  ? {
+                      run: selectedRun,
+                      history: allRuns,
+                      historical: isHistorical,
+                      exhausted: isPollingExhausted(selectedRun, routeUpdateCount),
+                      onCheckAgain: () => void refetchRouteRun(),
+                    }
+                  : null
+              }
+            >
+              {mutation.isPending && (
+                <p role="status" className="text-outline text-xs font-label uppercase tracking-[0.2em] animate-pulse">
+                  Running research analysis for {mutation.variables}...
+                </p>
+              )}
+              {mutation.isError && (
+                <ResearchError
+                  error={mutation.error}
+                  onRetry={handleRetry}
+                  onReauth={handleSignOutAndAuth}
+                  retrying={mutation.isPending}
+                />
+              )}
+              {isRouteRunLoading && loadingLine}
+              {showRouteRunError && (
+                <div role="alert" className="border border-error-container bg-error-container/30 p-4 text-error">
+                  <p className="font-medium font-label">Failed to load research run.</p>
+                  <p className="mt-1 text-sm font-body">
+                    {routeRunError instanceof Error
+                      ? routeRunError.message
+                      : 'An error occurred while fetching the run.'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void refetchRouteRun()}
+                    className="mt-3 px-4 py-2 bg-surface-container hover:bg-surface-container-highest text-on-surface text-xs font-bold font-label uppercase tracking-widest border border-outline-variant transition-colors"
+                  >
+                    Try again
+                  </button>
+                </div>
+              )}
+            </FlaggedReport>
+          </Suspense>
+        </ReportLoadBoundary>
+        <Drawer open={showHistory} onClose={() => setShowHistory(false)} title="Research History">
+          <ResearchHistory onNavigate={() => setShowHistory(false)} />
+        </Drawer>
+      </div>
+    );
+  }
 
   return (
     <div className="w-full max-w-5xl mx-auto px-6 flex flex-col gap-12">

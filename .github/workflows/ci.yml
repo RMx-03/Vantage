@@ -151,7 +151,8 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Run Playwright journey against the dev server
-        run: npm run test:e2e -- --project=chromium
+        # report-modes runs the flagged report against a second dev server (:5174, flag on).
+        run: npm run test:e2e -- --project=chromium --project=report-modes
 
   containers:
     name: Production Container Smoke Test
