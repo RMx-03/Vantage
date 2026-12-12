@@ -1,7 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter, useLocation, useNavigationType } from 'react-router-dom';
 import { ApiError, getPriceWindow } from '../../../api/researchRuns';
 import { msReviewRunV3, msftInformationalRunV3 } from '../../../test/fixtures';
 import { msftPriceWindowFixture, priceWindowFixture } from '../../../test/priceBars';
@@ -15,12 +17,26 @@ vi.mock('../../../api/researchRuns', async (importOriginal) => ({
 }));
 const fetchWindow = vi.mocked(getPriceWindow);
 
-const renderPanel = (run: ResearchRun = msReviewRunV3, onSelectEvidence = vi.fn()) => {
+const location = { search: '', navType: '' };
+function LocationProbe() {
+  const { search } = useLocation();
+  const navType = useNavigationType();
+  useEffect(() => {
+    location.search = search;
+    location.navType = navType;
+  });
+  return null;
+}
+
+const renderPanel = (run: ResearchRun = msReviewRunV3, onSelectEvidence = vi.fn(), url = '/app/research/r1') => {
   const client = new QueryClient();
   return render(
-    <QueryClientProvider client={client}>
-      <PriceWindowPanel run={run} selectedEvidence={null} onSelectEvidence={onSelectEvidence} />
-    </QueryClientProvider>,
+    <MemoryRouter initialEntries={['/app/research', url]} initialIndex={1}>
+      <QueryClientProvider client={client}>
+        <PriceWindowPanel run={run} selectedEvidence={null} onSelectEvidence={onSelectEvidence} />
+      </QueryClientProvider>
+      <LocationProbe />
+    </MemoryRouter>,
   );
 };
 
@@ -47,6 +63,28 @@ beforeEach(() => {
 });
 
 describe('PriceWindowPanel', () => {
+  it('opens in the chart mode the url names', async () => {
+    renderPanel(msReviewRunV3, vi.fn(), '/app/research/r1?chart=price');
+    const region = await loaded();
+    expect(within(region).getByRole('button', { name: 'Price' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('falls back to Relative for an unknown chart mode', async () => {
+    renderPanel(msReviewRunV3, vi.fn(), '/app/research/r1?chart=candles');
+    const region = await loaded();
+    expect(within(region).getByRole('button', { name: 'Relative' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('writes the chart mode to the url without adding a Back step, omitting the default', async () => {
+    renderPanel(msReviewRunV3, vi.fn(), '/app/research/r1?tab=sources');
+    const region = await loaded();
+    await userEvent.click(within(region).getByRole('button', { name: 'Price' }));
+    expect(location.search).toBe('?tab=sources&chart=price');
+    expect(location.navType).toBe('REPLACE');
+    await userEvent.click(within(region).getByRole('button', { name: 'Relative' }));
+    expect(location.search).toBe('?tab=sources');
+  });
+
   it('rebases every series to 0% at the first session in Relative mode', async () => {
     renderPanel();
     const region = await loaded();
