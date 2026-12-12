@@ -1119,6 +1119,21 @@ describe('ResearchWorkspace across in-app navigation', () => {
     expect(screen.queryByText('Historical run result')).not.toBeInTheDocument();
   });
 
+  it('refreshes History when a run left running has finished on return', async () => {
+    vi.mocked(api.getResearchRun).mockResolvedValue(msRunning);
+    renderApp(`/app/research/${msRunning.run_id}`);
+    expect(await screen.findByText('Running research analysis for MS…')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('link', { name: 'Workbench' }));
+
+    // History is fresh (fetched under 30 s ago), so only the finished run can refresh it.
+    vi.mocked(api.getResearchRun).mockResolvedValue(msReviewRunV3);
+    const before = vi.mocked(api.listResearchRuns).mock.calls.length;
+    await userEvent.click(screen.getByRole('link', { name: 'Terminal' }));
+    await waitFor(() =>
+      expect(vi.mocked(api.listResearchRuns).mock.calls.length).toBeGreaterThan(before)
+    );
+  });
+
   it('ignores a run another owner opened in this tab', async () => {
     writeSession('last-research-path', 'user-b', '/app/research/run-of-user-b');
     renderApp('/app/research');
