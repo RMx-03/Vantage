@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 
 import * as authClient from '../lib/authClient';
+import { clearSession } from '../lib/sessionState';
 import type { AuthUser } from '../types/auth';
 
 interface AuthContextValue {
@@ -52,18 +53,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const nextOwnerId = nextUser?.id ?? null;
 
       if (nextOwnerId !== ownerIdRef.current) {
-        // The signed-in owner changed (sign-in, sign-out, account switch).
-        // Drop every owner-scoped research query before the next owner can
-        // render, so cached rows never outlive the session that fetched them.
-        //
-        // INVARIANT: every owner-scoped query key root must be purged here.
-        // If you add a query whose data belongs to one user, add its root to
-        // this list — otherwise the next user signed into the same browser
-        // can render the previous user's rows from the cache.
-        for (const root of [['research-runs'], ['research-run']]) {
-          void queryClient.cancelQueries({ queryKey: root });
-          queryClient.removeQueries({ queryKey: root });
-        }
+        // The signed-in owner changed (sign-in, sign-out, account switch). Every cached query
+        // belongs to one owner, so drop them all (in-flight fetches are cancelled) before the
+        // next owner can render.
+        queryClient.clear();
+        // Per-tab session state too, but not when an owner first hydrates from nobody: that is
+        // a reload of the same tab, whose last run and created runs must survive it.
+        if (ownerIdRef.current !== null) clearSession();
         ownerIdRef.current = nextOwnerId;
       }
 
