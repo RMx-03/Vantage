@@ -1,5 +1,6 @@
-import { useMemo, useReducer } from 'react';
-import type { SourceType } from '../../../types/research';
+import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import type { ResearchRun, SourceType } from '../../../types/research';
 
 export interface ReportSelection {
   reason: string | null;
@@ -67,18 +68,61 @@ export function reportSelectionReducer(
 export const resolveTab = (requested: string, available: readonly string[]): string =>
   available.includes(requested) ? requested : (available[0] ?? requested);
 
-export function useReportSelection() {
-  const [selection, dispatch] = useReducer(reportSelectionReducer, initialSelection);
+const SOURCE_TYPES: readonly string[] = ['news', 'filing', 'insider_transaction'] satisfies SourceType[];
+const KEYS = ['tab', 'filter', 'reason', 'evidence'] as const;
+
+/** The selection a URL asks for, with anything this run cannot show dropped to its default. */
+function readSelection(params: URLSearchParams, run: Pick<ResearchRun, 'reasons' | 'sources'>): ReportSelection {
+  const hasReason = (code: string) => run.reasons.some((r) => r.code === code);
+  const filter = params.get('filter') ?? 'all';
+  const reason = params.get('reason');
+  const evidence = params.get('evidence');
+  return {
+    // An unknown tab is left to resolveTab, which knows the layout's tabs.
+    tab: params.get('tab') ?? initialSelection.tab,
+    filter:
+      filter === 'cited' || SOURCE_TYPES.includes(filter) || (filter.startsWith('reason:') && hasReason(filter.slice(7)))
+        ? filter
+        : 'all',
+    reason: reason && hasReason(reason) ? reason : null,
+    evidence: evidence && run.sources.some((s) => s.evidence_id === evidence) ? evidence : null,
+  };
+}
+
+/** `params` with the selection written in; defaults are left out, other params kept. */
+function writeSelection(params: URLSearchParams, s: ReportSelection): URLSearchParams {
+  const next = new URLSearchParams(params);
+  for (const k of KEYS) {
+    const v = s[k];
+    if (v === null || v === initialSelection[k]) next.delete(k);
+    else next.set(k, v);
+  }
+  return next;
+}
+
+/** The report's selection, kept in the URL so it survives leaving the page, Back and reload. */
+export function useReportSelection(run: Pick<ResearchRun, 'reasons' | 'sources'>) {
+  const [params, setParams] = useSearchParams();
+  const selection = useMemo(() => readSelection(params, run), [params, run]);
+  // Two actions in one event (QuadrantsLayout) must build on each other, before any re-render.
+  const latest = useRef({ selection, setParams });
+  useLayoutEffect(() => {
+    latest.current = { selection, setParams };
+  });
   // Stable callbacks, so memoised panels do not re-render on every selection change.
-  const actions = useMemo(
-    () => ({
+  const actions = useMemo(() => {
+    const dispatch = (a: ReportSelectionAction) => {
+      const next = reportSelectionReducer(latest.current.selection, a);
+      latest.current.selection = next;
+      // replace: a tab or filter click must not add a Back step.
+      latest.current.setParams((prev) => writeSelection(prev, next), { replace: true });
+    };
+    return {
       selectReason: (code: string) => dispatch({ type: 'selectReason', code }),
-      selectEvidence: (id: string, facts: EvidenceFacts) =>
-        dispatch({ type: 'selectEvidence', id, facts }),
+      selectEvidence: (id: string, facts: EvidenceFacts) => dispatch({ type: 'selectEvidence', id, facts }),
       setFilter: (filter: string) => dispatch({ type: 'setFilter', filter }),
       setTab: (tab: string) => dispatch({ type: 'setTab', tab }),
-    }),
-    [],
-  );
+    };
+  }, []);
   return { selection, ...actions };
 }

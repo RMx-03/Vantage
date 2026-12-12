@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useState, type ComponentProps } from 'react';
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   msAbstained,
@@ -41,16 +42,18 @@ const renderReport = (
   } = {},
 ) =>
   render(
-    <QueryClientProvider client={new QueryClient()}>
-      <Harness
-        run={run}
-        mode={props.mode}
-        history={props.history ?? []}
-        historical={props.historical ?? false}
-        exhausted={props.exhausted ?? false}
-        onCheckAgain={props.onCheckAgain ?? vi.fn()}
-      />
-    </QueryClientProvider>,
+    <MemoryRouter>
+      <QueryClientProvider client={new QueryClient()}>
+        <Harness
+          run={run}
+          mode={props.mode}
+          history={props.history ?? []}
+          historical={props.historical ?? false}
+          exhausted={props.exhausted ?? false}
+          onCheckAgain={props.onCheckAgain ?? vi.fn()}
+        />
+      </QueryClientProvider>
+    </MemoryRouter>,
   );
 
 const earlierMs: ResearchRun = {
