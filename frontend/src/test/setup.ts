@@ -7,4 +7,6 @@ configure({ asyncUtilTimeout: 5_000 })
 
 afterEach(() => {
   cleanup()
+  // Per-tab UI state (lib/sessionState) must not leak from one test into the next.
+  sessionStorage.clear()
 })

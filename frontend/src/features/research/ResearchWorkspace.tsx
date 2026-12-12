@@ -6,7 +6,7 @@ import {
   type RefObject,
 } from 'react';
 import { useMutation, useQuery, useQueryClient, useInfiniteQuery } from '@tanstack/react-query';
-import { useNavigate, useParams, useLocation } from 'react-router-dom';
+import { Navigate, useNavigate, useParams, useLocation } from 'react-router-dom';
 import { createResearchRun, listResearchRuns, getResearchRun } from '../../api/researchRuns';
 import { useAuth } from '../../context/AuthContext';
 import type { ReportMode, ResearchRun } from '../../types/research';
@@ -21,6 +21,7 @@ import { recentSymbols } from './runChrome';
 import { Drawer } from '../../components/ui';
 import { lazy, Suspense } from 'react';
 import { reportModesEnabled } from '../../lib/flags';
+import { useSessionValue, writeSession } from '../../lib/sessionState';
 import ReportLoadBoundary from './report/ReportLoadBoundary';
 
 // Lazy, so the flagged report's panels stay out of the entry chunk flag-off users load.
@@ -33,6 +34,7 @@ const loadingLine = (
 );
 
 const SYMBOL_PATTERN = /^[A-Z][A-Z0-9.]{0,9}$/;
+const LAST_PATH = 'last-research-path';
 
 export default function ResearchWorkspace() {
   const { user } = useAuth();
@@ -54,6 +56,14 @@ export default function ResearchWorkspace() {
     }
     prevOwnerRef.current = user?.id;
   }, [user?.id, navigate]);
+
+  // Every run page carries the search bar, so the bare research route has nothing a run page
+  // lacks: it reopens the run this tab last showed (the sidebar's Terminal link lands here).
+  const { runId } = useParams<{ runId?: string }>();
+  const lastPath = useSessionValue<string>(LAST_PATH, ownerId);
+  if (!runId && lastPath?.startsWith('/app/research/')) {
+    return <Navigate to={lastPath} replace />;
+  }
 
   // Remounting on owner change is what guarantees that no run, error or input
   // a previous owner produced can survive into the next owner's session.
@@ -86,7 +96,7 @@ function OwnerWorkspace({
 
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const { signOut } = useAuth();
 
   const [prevPathname, setPrevPathname] = useState(pathname);
@@ -108,6 +118,13 @@ function OwnerWorkspace({
   });
 
   const selectedRun: ResearchRun | null = routeRun ?? null;
+
+  // Only a run that loaded for this owner is remembered: on an owner switch this workspace
+  // mounts on the previous owner's URL for a moment, and that path must not be kept.
+  const loadedRunId = routeRun?.run_id;
+  useEffect(() => {
+    if (loadedRunId && loadedRunId === runId) writeSession(LAST_PATH, ownerId, pathname + search);
+  }, [loadedRunId, runId, ownerId, pathname, search]);
   // A failed poll while the cached run is still running (for example during a
   // server restart) is expected; the next poll recovers, so keep the panel.
   const pollFailedWhileRunning =

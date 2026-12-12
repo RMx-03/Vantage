@@ -11,7 +11,8 @@ import { msReviewRunV3, msRunning, msftInformationalRunV3 } from '../../test/fix
 
 import { renderWithRouter } from '../../test/renderWithRouter';
 import { mockViewport } from '../../test/mockViewport';
-import { Route, Routes } from 'react-router-dom';
+import { Link, Route, Routes } from 'react-router-dom';
+import { writeSession } from '../../lib/sessionState';
 
 const mockNavigate = vi.fn();
 vi.mock('react-router-dom', async (importOriginal) => {
@@ -1000,5 +1001,61 @@ describe('ResearchWorkspace report modes flag', () => {
     openRun();
     expect(await screen.findByText('Running research analysis for MS…')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'MS' })).toBeInTheDocument();
+  });
+});
+
+describe('ResearchWorkspace across in-app navigation', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockSignedIn({ id: 'user-a', email: 'test@example.com', email_verified: true });
+    authMock.user = { id: 'user-a', email: 'test@example.com' };
+    authMock.useRealProvider = false;
+    vi.mocked(api.listResearchRuns).mockResolvedValue({ items: [], next_cursor: null });
+    vi.mocked(api.getResearchRun).mockResolvedValue(informationalRun);
+  });
+
+  // The sidebar's Terminal link targets /app/research; the open run must survive a trip away.
+  function renderApp(route: string) {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return renderWithRouter(
+      <QueryClientProvider client={queryClient}>
+        <nav>
+          <Link to="/app/research">Terminal</Link>
+          <Link to="/app/workbench">Workbench</Link>
+        </nav>
+        <Routes>
+          <Route path="/app/research" element={<ResearchWorkspace />} />
+          <Route path="/app/research/:runId" element={<ResearchWorkspace />} />
+          <Route path="/app/workbench" element={<p>Workbench page</p>} />
+        </Routes>
+      </QueryClientProvider>,
+      { route }
+    );
+  }
+
+  it('returns to the open run after visiting another page', async () => {
+    renderApp(`/app/research/${informationalRun.run_id}`);
+    expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('link', { name: 'Workbench' }));
+    expect(await screen.findByText('Workbench page')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('link', { name: 'Terminal' }));
+    expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
+    expect(screen.queryByText(/Enter a US equity symbol above/i)).not.toBeInTheDocument();
+  });
+
+  it('keeps the open run when Terminal is clicked on it', async () => {
+    renderApp(`/app/research/${informationalRun.run_id}`);
+    expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('link', { name: 'Terminal' }));
+    expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
+  });
+
+  it('ignores a run another owner opened in this tab', async () => {
+    writeSession('last-research-path', 'user-b', '/app/research/run-of-user-b');
+    renderApp('/app/research');
+    expect(await screen.findByText(/Enter a US equity symbol above/i)).toBeVisible();
+    expect(api.getResearchRun).not.toHaveBeenCalled();
   });
 });
