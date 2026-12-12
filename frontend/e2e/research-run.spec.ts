@@ -2,6 +2,14 @@ import { test, expect, type Page } from '@playwright/test';
 import { informationalRunV3, reviewRun } from '../src/test/fixtures';
 import { mockAuth } from './authMocks';
 
+// An older AAPL run in History. A run created in this tab is never "historical"; this one is.
+const earlierRun = {
+  ...informationalRunV3,
+  run_id: 'b2eebc99-9c0b-4ef8-bb6d-6bb9bd380c22',
+  created_at: '2026-09-11T10:00:00Z',
+  as_of: '2026-09-10T20:00:00Z',
+};
+
 async function installAuthAndApiMocks(page: Page, postHeaders: string[] = []) {
   await mockAuth(page);
 
@@ -18,6 +26,10 @@ async function installAuthAndApiMocks(page: Page, postHeaders: string[] = []) {
   // Mock Individual Research Run API
   await page.route('**/api/v1/research-runs/*', async (route) => {
     const url = route.request().url();
+    if (url.includes(earlierRun.run_id)) {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(earlierRun) });
+      return;
+    }
     const degraded = url.includes('DEGRADED') || url.includes(reviewRun.run_id);
     const finished = degraded ? { ...reviewRun, symbol: 'DEGRADED' } : informationalRunV3;
     const count = (reads.get(finished.run_id) ?? 0) + 1;
@@ -52,7 +64,7 @@ async function installAuthAndApiMocks(page: Page, postHeaders: string[] = []) {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
-          items: [informationalRunV3],
+          items: [informationalRunV3, earlierRun],
           next_cursor: null,
         }),
       });
@@ -110,14 +122,24 @@ test.describe('Research Run Browser Journey (first-party auth and API route-mock
     await page.reload();
     await expect(page.getByText(informationalRunV3.summary!)).toBeVisible();
     expect(page.url()).toBe(runUrl);
+    // Created in this tab, so a reload does not make it historical.
+    await expect(page.getByText(/Historical run result/i)).not.toBeVisible();
 
     // 3. Reopen historical run from history drawer
     await page.getByRole('button', { name: /View History/i }).click();
-    const historyLink = page.getByRole('link', { name: /AAPL.*Sep 11, 2026/i });
+    const historyLink = page.getByRole('link', { name: /AAPL.*Sep 10, 2026/i });
     await expect(historyLink).toBeVisible();
     await historyLink.click();
 
     await expect(page.getByText(/Historical/i)).toBeVisible();
+    await expect(page.getByText(/Original as of/i)).toBeVisible();
+
+    // Leaving through the sidebar and coming back keeps the open run.
+    const openUrl = page.url();
+    await page.getByRole('link', { name: 'Settings', exact: true }).click();
+    await expect(page).toHaveURL(/\/app\/settings\//);
+    await page.getByRole('link', { name: 'Terminal', exact: true }).click();
+    await expect(page).toHaveURL(openUrl);
     await expect(page.getByText(/Original as of/i)).toBeVisible();
 
     // 4. Exercise degraded model run without losing quantitative metrics
