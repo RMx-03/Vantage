@@ -6,12 +6,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import ResearchWorkspace from './ResearchWorkspace';
 import { AuthProvider } from '../../context/AuthContext';
 import * as api from '../../api/researchRuns';
-import { historicalRun, informationalRun } from '../../test/fixtures';
+import { historicalRun, informationalRun, informationalRunV3 } from '../../test/fixtures';
 import { msReviewRunV3, msRunning, msftInformationalRunV3 } from '../../test/fixtures';
 
 import { renderWithRouter } from '../../test/renderWithRouter';
 import { mockViewport } from '../../test/mockViewport';
-import { Route, Routes } from 'react-router-dom';
+import { Link, Route, Routes, useNavigate } from 'react-router-dom';
+import { readSession, writeSession } from '../../lib/sessionState';
 
 const mockNavigate = vi.fn();
 vi.mock('react-router-dom', async (importOriginal) => {
@@ -38,6 +39,8 @@ import { useAuth } from '../../context/AuthContext';
 const authMock = vi.hoisted(() => ({
   user: null as { id: string; email: string } | null,
   signOut: vi.fn(),
+  // Bumped by a test to model a sign-out and back in; the provider bumps it on every owner change.
+  epoch: 0,
   // When true, useAuth resolves through the real AuthProvider instead of the
   // stub, so one test can exercise the provider/workspace seam end to end.
   useRealProvider: false,
@@ -50,7 +53,11 @@ vi.mock('../../context/AuthContext', async (importOriginal) => {
     useAuth: () =>
       authMock.useRealProvider
         ? actual.useAuth()
-        : { user: authMock.user, signOut: authMock.signOut },
+        : {
+            user: authMock.user,
+            signOut: authMock.signOut,
+            sessionEpoch: () => authMock.epoch,
+          },
   };
 });
 
@@ -1000,5 +1007,203 @@ describe('ResearchWorkspace report modes flag', () => {
     openRun();
     expect(await screen.findByText('Running research analysis for MS…')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'MS' })).toBeInTheDocument();
+  });
+});
+
+describe('ResearchWorkspace across in-app navigation', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockSignedIn({ id: 'user-a', email: 'test@example.com', email_verified: true });
+    authMock.user = { id: 'user-a', email: 'test@example.com' };
+    authMock.useRealProvider = false;
+    vi.mocked(api.listResearchRuns).mockResolvedValue({ items: [], next_cursor: null });
+    vi.mocked(api.getResearchRun).mockResolvedValue(informationalRun);
+  });
+
+  function BackButton() {
+    const navigate = useNavigate();
+    return (
+      <button type="button" onClick={() => navigate(-1)}>
+        Back
+      </button>
+    );
+  }
+
+  // The sidebar's Terminal link targets /app/research; the open run must survive a trip away.
+  function renderApp(route: string) {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = renderWithRouter(
+      <QueryClientProvider client={queryClient}>
+        <nav>
+          <Link to="/app/research">Terminal</Link>
+          <Link to="/app/workbench">Workbench</Link>
+          <BackButton />
+        </nav>
+        <Routes>
+          <Route path="/app/research" element={<ResearchWorkspace />} />
+          <Route path="/app/research/:runId" element={<ResearchWorkspace />} />
+          <Route path="/app/workbench" element={<p>Workbench page</p>} />
+        </Routes>
+      </QueryClientProvider>,
+      { route }
+    );
+    return { ...view, queryClient };
+  }
+
+  it('returns to the open run after visiting another page', async () => {
+    renderApp(`/app/research/${informationalRun.run_id}`);
+    expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('link', { name: 'Workbench' }));
+    expect(await screen.findByText('Workbench page')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('link', { name: 'Terminal' }));
+    expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
+    expect(screen.queryByText(/Enter a US equity symbol above/i)).not.toBeInTheDocument();
+  });
+
+  it('keeps the open run when Terminal is clicked on it', async () => {
+    renderApp(`/app/research/${informationalRun.run_id}`);
+    expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('link', { name: 'Terminal' }));
+    expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
+  });
+
+  it('does not mark a run created in this tab as historical after leaving it', async () => {
+    vi.mocked(api.createResearchRun).mockResolvedValueOnce(informationalRun);
+    renderApp('/app/research');
+    await userEvent.type(screen.getByLabelText(/US equity symbol/i), 'AAPL');
+    await userEvent.click(screen.getByRole('button', { name: /Run research/i }));
+    expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('link', { name: 'Workbench' }));
+    await userEvent.click(screen.getByRole('link', { name: 'Terminal' }));
+    expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
+    expect(screen.queryByText('Historical run result')).not.toBeInTheDocument();
+  });
+
+  it('steps Back to the previous run after creating a new one', async () => {
+    const runs: Record<string, ResearchRun> = {
+      [informationalRun.run_id]: informationalRun,
+      [informationalRunV3.run_id]: informationalRunV3,
+    };
+    vi.mocked(api.getResearchRun).mockImplementation(async (id) => runs[id]);
+    vi.mocked(api.createResearchRun).mockResolvedValueOnce(informationalRunV3);
+    renderApp(`/app/research/${informationalRun.run_id}`);
+    expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
+
+    await userEvent.type(screen.getByLabelText(/US equity symbol/i), 'MSFT');
+    await userEvent.click(screen.getByRole('button', { name: /Run research/i }));
+    expect(await screen.findByText(informationalRunV3.summary!)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
+  });
+
+  it('keeps a run whose creation finishes after the page was left', async () => {
+    const created = deferred<ResearchRun>();
+    vi.mocked(api.createResearchRun).mockReturnValueOnce(created.promise);
+    const { queryClient } = renderApp('/app/research');
+    await userEvent.type(screen.getByLabelText(/US equity symbol/i), 'AAPL');
+    await userEvent.click(screen.getByRole('button', { name: /Run research/i }));
+    await userEvent.click(screen.getByRole('link', { name: 'Workbench' }));
+
+    await act(async () => created.resolve(informationalRun));
+    // Still on the page the user chose; the run is kept and History is due a refresh.
+    expect(screen.getByText('Workbench page')).toBeInTheDocument();
+    expect(queryClient.getQueryData(['research-run', 'user-a', informationalRun.run_id])).toEqual(
+      informationalRun
+    );
+    expect(queryClient.getQueryState(['research-runs', 'user-a'])?.isInvalidated).toBe(true);
+
+    await userEvent.click(screen.getByRole('link', { name: 'Terminal' }));
+    expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
+    expect(screen.queryByText('Historical run result')).not.toBeInTheDocument();
+  });
+
+  it('refreshes History when a run left running has finished on return', async () => {
+    vi.mocked(api.getResearchRun).mockResolvedValue(msRunning);
+    renderApp(`/app/research/${msRunning.run_id}`);
+    expect(await screen.findByText('Running research analysis for MS…')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('link', { name: 'Workbench' }));
+
+    // History is fresh (fetched under 30 s ago), so only the finished run can refresh it.
+    vi.mocked(api.getResearchRun).mockResolvedValue(msReviewRunV3);
+    const before = vi.mocked(api.listResearchRuns).mock.calls.length;
+    await userEvent.click(screen.getByRole('link', { name: 'Terminal' }));
+    await waitFor(() =>
+      expect(vi.mocked(api.listResearchRuns).mock.calls.length).toBeGreaterThan(before)
+    );
+  });
+
+  it('keeps a run being created when Terminal is clicked on the open run', async () => {
+    const runs: Record<string, ResearchRun> = {
+      [informationalRun.run_id]: informationalRun,
+      [informationalRunV3.run_id]: informationalRunV3,
+    };
+    vi.mocked(api.getResearchRun).mockImplementation(async (id) => runs[id]);
+    const created = deferred<ResearchRun>();
+    vi.mocked(api.createResearchRun).mockReturnValueOnce(created.promise);
+    renderApp(`/app/research/${informationalRun.run_id}`);
+    expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
+
+    await userEvent.type(screen.getByLabelText(/US equity symbol/i), 'MSFT');
+    await userEvent.click(screen.getByRole('button', { name: /Run research/i }));
+    await userEvent.click(screen.getByRole('link', { name: 'Terminal' }));
+    expect(screen.getByText(/Running research analysis for MSFT/)).toBeInTheDocument();
+
+    await act(async () => created.resolve(informationalRunV3));
+    expect(await screen.findByText(informationalRunV3.summary!)).toBeInTheDocument();
+  });
+
+  it('does not pull the user off the search page when an earlier run lands', async () => {
+    const runs: Record<string, ResearchRun> = {
+      [informationalRun.run_id]: informationalRun,
+      [informationalRunV3.run_id]: informationalRunV3,
+    };
+    vi.mocked(api.getResearchRun).mockImplementation(async (id) => runs[id]);
+    const first = deferred<ResearchRun>();
+    const second = deferred<ResearchRun>();
+    vi.mocked(api.createResearchRun)
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    renderApp('/app/research');
+    await userEvent.type(screen.getByLabelText(/US equity symbol/i), 'AAPL');
+    await userEvent.click(screen.getByRole('button', { name: /Run research/i }));
+    await userEvent.click(screen.getByRole('link', { name: 'Workbench' }));
+    await userEvent.click(screen.getByRole('link', { name: 'Terminal' }));
+
+    await userEvent.type(await screen.findByLabelText(/US equity symbol/i), 'MSFT');
+    await userEvent.click(screen.getByRole('button', { name: /Run research/i }));
+    await act(async () => first.resolve(informationalRun));
+    expect(screen.getByText(/Running research analysis for MSFT/)).toBeInTheDocument();
+    expect(screen.queryByText(informationalRun.summary!)).not.toBeInTheDocument();
+
+    await act(async () => second.resolve(informationalRunV3));
+    expect(await screen.findByText(informationalRunV3.summary!)).toBeInTheDocument();
+  });
+
+  it('drops a run that lands after a sign-out and back in as the same owner', async () => {
+    const created = deferred<ResearchRun>();
+    vi.mocked(api.createResearchRun).mockReturnValueOnce(created.promise);
+    const { queryClient } = renderApp('/app/research');
+    await userEvent.type(screen.getByLabelText(/US equity symbol/i), 'AAPL');
+    await userEvent.click(screen.getByRole('button', { name: /Run research/i }));
+
+    authMock.epoch += 2;
+    await act(async () => created.resolve(informationalRun));
+    expect(queryClient.getQueryData(['research-run', 'user-a', informationalRun.run_id])).toBeUndefined();
+    expect(readSession('created-runs', 'user-a')).toBeUndefined();
+    expect(readSession('last-research-path', 'user-a')).toBeUndefined();
+    expect(mockNavigate).not.toHaveBeenCalledWith(`/app/research/${informationalRun.run_id}`, {
+      replace: true,
+    });
+  });
+
+  it('ignores a run another owner opened in this tab', async () => {
+    writeSession('last-research-path', 'user-b', '/app/research/run-of-user-b');
+    renderApp('/app/research');
+    expect(await screen.findByText(/Enter a US equity symbol above/i)).toBeVisible();
+    expect(api.getResearchRun).not.toHaveBeenCalled();
   });
 });

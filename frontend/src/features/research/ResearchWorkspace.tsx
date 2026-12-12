@@ -1,12 +1,6 @@
-import {
-  useState,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  type RefObject,
-} from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient, useInfiniteQuery } from '@tanstack/react-query';
-import { useNavigate, useParams, useLocation } from 'react-router-dom';
+import { Navigate, useNavigate, useParams, useLocation } from 'react-router-dom';
 import { createResearchRun, listResearchRuns, getResearchRun } from '../../api/researchRuns';
 import { useAuth } from '../../context/AuthContext';
 import type { ReportMode, ResearchRun } from '../../types/research';
@@ -21,6 +15,7 @@ import { recentSymbols } from './runChrome';
 import { Drawer } from '../../components/ui';
 import { lazy, Suspense } from 'react';
 import { reportModesEnabled } from '../../lib/flags';
+import { readSession, useSessionValue, writeSession } from '../../lib/sessionState';
 import ReportLoadBoundary from './report/ReportLoadBoundary';
 
 // Lazy, so the flagged report's panels stay out of the entry chunk flag-off users load.
@@ -33,20 +28,15 @@ const loadingLine = (
 );
 
 const SYMBOL_PATTERN = /^[A-Z][A-Z0-9.]{0,9}$/;
+const LAST_PATH = 'last-research-path';
+// Runs created in this tab, newest first: "historical" means a run not created here.
+const CREATED_RUNS = 'created-runs';
 
 export default function ResearchWorkspace() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const ownerId = user?.id ?? null;
   const prevOwnerRef = useRef(user?.id);
-  const currentOwnerIdRef = useRef(ownerId);
-
-  useLayoutEffect(() => {
-    currentOwnerIdRef.current = ownerId;
-    return () => {
-      currentOwnerIdRef.current = null;
-    };
-  }, [ownerId]);
 
   useEffect(() => {
     if (prevOwnerRef.current !== undefined && prevOwnerRef.current !== user?.id) {
@@ -58,36 +48,41 @@ export default function ResearchWorkspace() {
   // Remounting on owner change is what guarantees that no run, error or input
   // a previous owner produced can survive into the next owner's session.
   return (
-    <OwnerWorkspace
-      key={ownerId ?? 'signed-out'}
-      ownerId={ownerId}
-      currentOwnerIdRef={currentOwnerIdRef}
-    />
+    <OwnerWorkspace key={ownerId ?? 'signed-out'} ownerId={ownerId} />
   );
 }
 
-function OwnerWorkspace({
-  ownerId,
-  currentOwnerIdRef,
-}: {
-  ownerId: string | null;
-  currentOwnerIdRef: RefObject<string | null>;
-}) {
+function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
   const [symbolInput, setSymbolInput] = useState('');
   const { runId } = useParams<{ runId?: string }>();
-  const [liveRunId, setLiveRunId] = useState<string | null>(null);
+  // Every run page carries the search bar, so the bare research route has nothing a run page
+  // lacks: arriving there reopens the run this tab last showed (the Terminal link lands there).
+  // Decided on arrival only, so a run that lands later never pulls the user off this page, and
+  // rendered by this workspace, so a pending run and the session's choices survive the hop.
+  const arrivalTarget = () => {
+    const path = readSession<string>(LAST_PATH, ownerId);
+    return path?.startsWith('/app/research/') ? path : undefined;
+  };
+  const [redirectTo, setRedirectTo] = useState(() => (runId ? undefined : arrivalTarget()));
+  const createdRuns = useSessionValue<string[]>(CREATED_RUNS, ownerId);
   const [showHistory, setShowHistory] = useState(false);
   // The report's mode for this session: it outlives each run's report and is never saved.
   const [reportMode, setReportMode] = useState<ReportMode>();
   // Leaving the hero unmounts whatever held focus there (form, history drawer trigger), so the
   // report's bar takes focus when it mounts after the hero; a run opened by address keeps none.
-  const [heroShown, setHeroShown] = useState(!runId);
-  if (!runId && !heroShown) setHeroShown(true);
+  const [heroShown, setHeroShown] = useState(!runId && !redirectTo);
 
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const { pathname } = useLocation();
-  const { signOut } = useAuth();
+  const { pathname, search } = useLocation();
+  const { signOut, sessionEpoch } = useAuth();
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const [prevPathname, setPrevPathname] = useState(pathname);
 
@@ -108,6 +103,13 @@ function OwnerWorkspace({
   });
 
   const selectedRun: ResearchRun | null = routeRun ?? null;
+
+  // Only a run that loaded for this owner is remembered: on an owner switch this workspace
+  // mounts on the previous owner's URL for a moment, and that path must not be kept.
+  const loadedRunId = routeRun?.run_id;
+  useEffect(() => {
+    if (loadedRunId && loadedRunId === runId) writeSession(LAST_PATH, ownerId, pathname + search);
+  }, [loadedRunId, runId, ownerId, pathname, search]);
   // A failed poll while the cached run is still running (for example during a
   // server restart) is expected; the next poll recovers, so keep the panel.
   const pollFailedWhileRunning =
@@ -134,7 +136,7 @@ function OwnerWorkspace({
     }
     seenStatusRef.current = { id: routeRunId, status: routeRunStatus };
   }, [routeRunId, routeRunStatus, ownerId, queryClient]);
-  const isHistorical = Boolean(runId) && runId !== liveRunId;
+  const isHistorical = Boolean(runId) && !createdRuns?.includes(runId!);
 
   const { data: historyData } = useInfiniteQuery({
     queryKey: ['research-runs', ownerId],
@@ -153,18 +155,27 @@ function OwnerWorkspace({
 
   const mutation = useMutation({
     mutationFn: (sym: string) => createResearchRun(sym),
-    onSuccess: (data) => {
-      if (currentOwnerIdRef.current !== ownerId) return;
+    onMutate: () => sessionEpoch(),
+    onSuccess: (data, _symbol, startEpoch) => {
+      // Asked of the auth provider, not of this page: a run that lands after the user left the
+      // page is still theirs and is kept; one that lands after any owner change (a switch, or a
+      // sign-out and back in) belongs to a session that is gone.
+      if (sessionEpoch() !== startEpoch) return;
 
-      setLiveRunId(data.run_id);
+      const created = readSession<string[]>(CREATED_RUNS, ownerId) ?? [];
+      writeSession(CREATED_RUNS, ownerId, [data.run_id, ...created].slice(0, 50));
       queryClient.setQueryData(['research-run', ownerId, data.run_id], data);
       queryClient.invalidateQueries({ queryKey: ['research-runs', ownerId] });
-      navigate(`/app/research/${data.run_id}`, { replace: true });
+      writeSession(LAST_PATH, ownerId, `/app/research/${data.run_id}`);
+      // From a run, push so Back returns to it. From the bare route, replace: that route
+      // redirects to the last run, so leaving it in history would make Back bounce.
+      if (mountedRef.current) navigate(`/app/research/${data.run_id}`, { replace: !runId });
     },
   });
 
   if (prevPathname !== pathname) {
     setPrevPathname(pathname);
+    setRedirectTo(runId ? undefined : arrivalTarget());
     setShowHistory(false);
     if (mutation.isError) {
       mutation.reset();
@@ -187,6 +198,9 @@ function OwnerWorkspace({
     await signOut();
     navigate('/auth');
   };
+
+  if (!runId && redirectTo) return <Navigate to={redirectTo} replace />;
+  if (!runId && !heroShown) setHeroShown(true);
 
   // Keyed on the route, not the loaded run, so opening a run never flashes the hero.
   if (reportModesEnabled() && runId) {

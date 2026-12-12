@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 
 import * as authClient from '../lib/authClient';
+import { clearSession } from '../lib/sessionState';
 import type { AuthUser } from '../types/auth';
 
 interface AuthContextValue {
@@ -12,6 +13,11 @@ interface AuthContextValue {
   signUp: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
   refreshUser: () => Promise<void>;
+  /**
+   * Changes on every owner change, including a sign-out and back in as the same owner. An async
+   * callback compares it with the value from when it started, to drop a stale session's result.
+   */
+  sessionEpoch: () => number;
 }
 
 const AuthContext = createContext<AuthContextValue>({
@@ -21,6 +27,7 @@ const AuthContext = createContext<AuthContextValue>({
   signUp: async () => {},
   signOut: async () => {},
   refreshUser: async () => {},
+  sessionEpoch: () => 0,
 });
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -33,6 +40,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // earlier generation is describing a session that no longer exists, and its
   // result must be dropped rather than applied over the newer one.
   const generationRef = useRef(0);
+  const epochRef = useRef(0);
   // Re-arms the proactive refresh after a transient failure.
   const [retryNonce, setRetryNonce] = useState(0);
 
@@ -49,18 +57,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const nextOwnerId = nextUser?.id ?? null;
 
       if (nextOwnerId !== ownerIdRef.current) {
-        // The signed-in owner changed (sign-in, sign-out, account switch).
-        // Drop every owner-scoped research query before the next owner can
-        // render, so cached rows never outlive the session that fetched them.
-        //
-        // INVARIANT: every owner-scoped query key root must be purged here.
-        // If you add a query whose data belongs to one user, add its root to
-        // this list — otherwise the next user signed into the same browser
-        // can render the previous user's rows from the cache.
-        for (const root of [['research-runs'], ['research-run']]) {
-          void queryClient.cancelQueries({ queryKey: root });
-          queryClient.removeQueries({ queryKey: root });
-        }
+        // The signed-in owner changed (sign-in, sign-out, account switch). Every cached query
+        // belongs to one owner, so drop them all (in-flight fetches are cancelled) before the
+        // next owner can render.
+        queryClient.clear();
+        // Per-tab session state too, except the next owner's own: hydrating from nobody is a
+        // reload of the same tab, whose last run and created runs must survive it.
+        clearSession(nextOwnerId);
+        epochRef.current += 1;
         ownerIdRef.current = nextOwnerId;
       }
 
@@ -155,8 +159,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await hydrate();
   }, [hydrate]);
 
+  const sessionEpoch = useCallback(() => epochRef.current, []);
+
   return (
-    <AuthContext.Provider value={{ user, loading, signIn, signUp, signOut, refreshUser }}>
+    <AuthContext.Provider
+      value={{ user, loading, signIn, signUp, signOut, refreshUser, sessionEpoch }}
+    >
       {children}
     </AuthContext.Provider>
   );

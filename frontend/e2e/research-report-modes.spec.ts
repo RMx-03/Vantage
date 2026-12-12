@@ -514,3 +514,53 @@ test.describe('Settings › Display (report-modes flag on)', () => {
     await expect(page.locator('html')).toHaveAttribute('data-dir', 'blueorange');
   });
 });
+
+test.describe('Research report, in-app navigation (report-modes flag on)', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test('keeps the open run, a pending run and the session mode across Terminal, Back and the sidebar', async ({
+    page,
+  }) => {
+    await installFinishedRuns(page);
+    // Creating MSFT waits until the test releases it, so Terminal can be clicked while it is pending.
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/api/v1/research-runs', async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      await gate;
+      await route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify(msftInformationalRunV3) });
+    });
+
+    await page.goto(`/app/research/${msReviewRunV3.run_id}`);
+    const msUrl = page.url();
+    await expect(page.getByRole('heading', { level: 1, name: 'MS', exact: true })).toBeVisible({ timeout: 15_000 });
+    const modes = page.getByRole('group', { name: 'Report mode' });
+    await modes.getByRole('button', { name: 'Quadrants' }).click();
+
+    await page.getByLabel(/US equity symbol/i).fill('MSFT');
+    await page.getByRole('button', { name: /Run research/i }).click();
+    await expect(page.getByText(/Running research analysis for MSFT/)).toBeVisible();
+
+    // Terminal on the open run keeps it, and keeps the run being created.
+    await page.getByRole('link', { name: 'Terminal', exact: true }).click();
+    await expect(page).toHaveURL(msUrl);
+    await expect(page.getByText(/Running research analysis for MSFT/)).toBeVisible();
+
+    release();
+    await expect(page.getByRole('heading', { level: 1, name: 'MSFT', exact: true })).toBeVisible();
+    await expect(modes.getByRole('button', { pressed: true })).toHaveAccessibleName('Quadrants');
+    await expect(page.getByText(/Historical run result/i)).not.toBeVisible();
+
+    // Back returns to the run open before the new one.
+    await page.goBack();
+    await expect(page).toHaveURL(msUrl);
+    await expect(page.getByRole('heading', { level: 1, name: 'MS', exact: true })).toBeVisible();
+
+    // Leaving through the sidebar and coming back reopens the run this tab last showed.
+    await page.getByRole('link', { name: 'Settings', exact: true }).click();
+    await expect(page).toHaveURL(/\/app\/settings\//);
+    await page.getByRole('link', { name: 'Terminal', exact: true }).click();
+    await expect(page).toHaveURL(msUrl);
+    await expect(page.getByRole('heading', { level: 1, name: 'MS', exact: true })).toBeVisible();
+  });
+});
