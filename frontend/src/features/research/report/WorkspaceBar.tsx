@@ -15,8 +15,13 @@ export default function WorkspaceBar({
   submitting,
   valid,
   onViewHistory,
+  onNewResearch,
   autoFocus,
-}: ComponentProps<typeof SymbolSearchForm> & { onViewHistory: () => void; autoFocus?: boolean }) {
+}: ComponentProps<typeof SymbolSearchForm> & {
+  onViewHistory: () => void;
+  onNewResearch: () => void;
+  autoFocus?: boolean;
+}) {
   const inputId = useId();
   return (
     <form onSubmit={onSubmit} className="flex flex-wrap items-center gap-x-3 gap-y-2 shrink-0">
@@ -57,6 +62,13 @@ export default function WorkspaceBar({
         </>
       )}
       <span className="flex-1" />
+      <button
+        type="button"
+        onClick={onNewResearch}
+        className="px-3 h-9 text-[11px] font-label uppercase tracking-widest border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:border-outline transition-colors"
+      >
+        New research
+      </button>
       <button
         type="button"
         onClick={onViewHistory}

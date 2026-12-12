@@ -1213,3 +1213,66 @@ describe('ResearchWorkspace across in-app navigation', () => {
     expect(api.getResearchRun).not.toHaveBeenCalled();
   });
 });
+
+describe('ResearchWorkspace New research', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  function renderApp(route: string) {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    function BackButton() {
+      const navigate = useNavigate();
+      return (
+        <button type="button" onClick={() => navigate(-1)}>
+          Back
+        </button>
+      );
+    }
+    return renderWithRouter(
+      <QueryClientProvider client={queryClient}>
+        <nav>
+          <Link to="/app/research">Terminal</Link>
+          <Link to="/app/workbench">Workbench</Link>
+          <BackButton />
+        </nav>
+        <Routes>
+          <Route path="/app/research" element={<ResearchWorkspace />} />
+          <Route path="/app/research/:runId" element={<ResearchWorkspace />} />
+          <Route path="/app/workbench" element={<p>Workbench page</p>} />
+        </Routes>
+      </QueryClientProvider>,
+      { route }
+    );
+  }
+  const blank = /Enter a US equity symbol above/i;
+
+  it.each([
+    ['legacy', 'false'],
+    ['flagged', 'true'],
+  ])('opens a blank, focused search from a run on the %s report, and Terminal stays there', async (_name, flag) => {
+    vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', flag);
+    renderApp(`/app/research/${informationalRun.run_id}`);
+    await userEvent.click(await screen.findByRole('button', { name: 'New research' }));
+    expect(await screen.findByText(blank)).toBeInTheDocument();
+    expect(screen.getByLabelText(/US equity symbol/i)).toHaveFocus();
+    expect(screen.getByLabelText(/US equity symbol/i)).toHaveValue('');
+
+    await userEvent.click(screen.getByRole('link', { name: 'Workbench' }));
+    await userEvent.click(screen.getByRole('link', { name: 'Terminal' }));
+    expect(await screen.findByText(blank)).toBeInTheDocument();
+  });
+
+  it('keeps the run one Back step away', async () => {
+    renderApp(`/app/research/${informationalRun.run_id}`);
+    await userEvent.click(await screen.findByRole('button', { name: 'New research' }));
+    expect(await screen.findByText(blank)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
+  });
+
+  it('is not offered on the blank search', async () => {
+    renderApp('/app/research');
+    expect(await screen.findByText(blank)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'New research' })).toBeNull();
+  });
+});
+
