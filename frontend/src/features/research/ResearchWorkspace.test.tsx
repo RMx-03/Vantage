@@ -1052,6 +1052,19 @@ describe('ResearchWorkspace across in-app navigation', () => {
     expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
   });
 
+  it('does not mark a run created in this tab as historical after leaving it', async () => {
+    vi.mocked(api.createResearchRun).mockResolvedValueOnce(informationalRun);
+    renderApp('/app/research');
+    await userEvent.type(screen.getByLabelText(/US equity symbol/i), 'AAPL');
+    await userEvent.click(screen.getByRole('button', { name: /Run research/i }));
+    expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('link', { name: 'Workbench' }));
+    await userEvent.click(screen.getByRole('link', { name: 'Terminal' }));
+    expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
+    expect(screen.queryByText('Historical run result')).not.toBeInTheDocument();
+  });
+
   it('ignores a run another owner opened in this tab', async () => {
     writeSession('last-research-path', 'user-b', '/app/research/run-of-user-b');
     renderApp('/app/research');

@@ -21,7 +21,7 @@ import { recentSymbols } from './runChrome';
 import { Drawer } from '../../components/ui';
 import { lazy, Suspense } from 'react';
 import { reportModesEnabled } from '../../lib/flags';
-import { useSessionValue, writeSession } from '../../lib/sessionState';
+import { readSession, useSessionValue, writeSession } from '../../lib/sessionState';
 import ReportLoadBoundary from './report/ReportLoadBoundary';
 
 // Lazy, so the flagged report's panels stay out of the entry chunk flag-off users load.
@@ -35,6 +35,8 @@ const loadingLine = (
 
 const SYMBOL_PATTERN = /^[A-Z][A-Z0-9.]{0,9}$/;
 const LAST_PATH = 'last-research-path';
+// Runs created in this tab, newest first: "historical" means a run not created here.
+const CREATED_RUNS = 'created-runs';
 
 export default function ResearchWorkspace() {
   const { user } = useAuth();
@@ -85,7 +87,7 @@ function OwnerWorkspace({
 }) {
   const [symbolInput, setSymbolInput] = useState('');
   const { runId } = useParams<{ runId?: string }>();
-  const [liveRunId, setLiveRunId] = useState<string | null>(null);
+  const createdRuns = useSessionValue<string[]>(CREATED_RUNS, ownerId);
   const [showHistory, setShowHistory] = useState(false);
   // The report's mode for this session: it outlives each run's report and is never saved.
   const [reportMode, setReportMode] = useState<ReportMode>();
@@ -151,7 +153,7 @@ function OwnerWorkspace({
     }
     seenStatusRef.current = { id: routeRunId, status: routeRunStatus };
   }, [routeRunId, routeRunStatus, ownerId, queryClient]);
-  const isHistorical = Boolean(runId) && runId !== liveRunId;
+  const isHistorical = Boolean(runId) && !createdRuns?.includes(runId!);
 
   const { data: historyData } = useInfiniteQuery({
     queryKey: ['research-runs', ownerId],
@@ -173,7 +175,8 @@ function OwnerWorkspace({
     onSuccess: (data) => {
       if (currentOwnerIdRef.current !== ownerId) return;
 
-      setLiveRunId(data.run_id);
+      const created = readSession<string[]>(CREATED_RUNS, ownerId) ?? [];
+      writeSession(CREATED_RUNS, ownerId, [data.run_id, ...created].slice(0, 50));
       queryClient.setQueryData(['research-run', ownerId, data.run_id], data);
       queryClient.invalidateQueries({ queryKey: ['research-runs', ownerId] });
       navigate(`/app/research/${data.run_id}`, { replace: true });
