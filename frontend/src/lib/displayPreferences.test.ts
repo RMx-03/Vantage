@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { reportModesEnabled } from './flags';
 import { readDisplayPreferences, useDisplayPreference, writeDisplayPreferences } from './displayPreferences';
+import { readSession, writeSession } from './sessionState';
 
 const defaults = { direction: 'greenred', mode: 'A' };
 
@@ -47,6 +48,16 @@ describe('displayPreferences', () => {
     expect(readDisplayPreferences()).toEqual({ mode: 'C', direction: 'blueorange' });
     writeDisplayPreferences({ mode: 'D' });
     expect(readDisplayPreferences()).toEqual({ mode: 'D', direction: 'blueorange' });
+  });
+});
+
+describe('writeDisplayPreferences and the session report mode', () => {
+  it('a saved mode replaces the mode chosen in the report header; a direction leaves it', () => {
+    writeSession('report-mode', 'u1', 'B');
+    writeDisplayPreferences({ direction: 'blueorange' });
+    expect(readSession('report-mode', 'u1')).toBe('B');
+    writeDisplayPreferences({ mode: 'C' });
+    expect(readSession('report-mode', 'u1')).toBeUndefined();
   });
 });
 

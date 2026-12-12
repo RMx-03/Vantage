@@ -15,6 +15,7 @@ import { recentSymbols } from './runChrome';
 import { Drawer } from '../../components/ui';
 import { lazy, Suspense } from 'react';
 import { reportModesEnabled } from '../../lib/flags';
+import { isReportMode, SESSION_REPORT_MODE } from '../../lib/displayPreferences';
 import { readSession, useSessionValue, writeSession } from '../../lib/sessionState';
 import ReportLoadBoundary from './report/ReportLoadBoundary';
 
@@ -66,8 +67,10 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
   const [redirectTo, setRedirectTo] = useState(() => (runId ? undefined : arrivalTarget()));
   const createdRuns = useSessionValue<string[]>(CREATED_RUNS, ownerId);
   const [showHistory, setShowHistory] = useState(false);
-  // The report's mode for this session: it outlives each run's report and is never saved.
-  const [reportMode, setReportMode] = useState<ReportMode>();
+  // The header's mode choice: it outlives each run's report and the page in this tab, is
+  // never saved, and gives way when Settings saves a mode.
+  const storedMode = useSessionValue<ReportMode>(SESSION_REPORT_MODE, ownerId);
+  const reportMode = isReportMode(storedMode) ? storedMode : undefined;
   // Leaving the hero unmounts whatever held focus there (form, history drawer trigger), so the
   // report's bar takes focus when it mounts after the hero; a run opened by address keeps none.
   const [heroShown, setHeroShown] = useState(!runId && !redirectTo);
@@ -230,7 +233,7 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
                       exhausted: isPollingExhausted(selectedRun, routeUpdateCount),
                       onCheckAgain: () => void refetchRouteRun(),
                       mode: reportMode,
-                      onModeChange: setReportMode,
+                      onModeChange: (m: ReportMode) => writeSession(SESSION_REPORT_MODE, ownerId, m),
                     }
                   : null
               }

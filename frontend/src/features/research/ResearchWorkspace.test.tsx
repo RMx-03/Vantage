@@ -915,7 +915,7 @@ describe('ResearchWorkspace report modes flag', () => {
     expect(await screen.findByRole('region', { name: 'Metrics' })).toBeInTheDocument();
   });
 
-  it('keeps the session mode when another run opens, and a fresh mount reads the saved one', async () => {
+  it('keeps the session mode across runs and remounts in this tab; a new tab reads the saved one', async () => {
     vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
     mockViewport(1440, 900);
     localStorage.setItem('vantage:display', JSON.stringify({ direction: 'greenred', mode: 'C' }));
@@ -939,6 +939,12 @@ describe('ResearchWorkspace report modes flag', () => {
       expect(JSON.parse(localStorage.getItem('vantage:display')!).mode).toBe('C');
 
       view.unmount();
+      const again = openRun();
+      await screen.findByRole('heading', { level: 1, name: 'MS' });
+      expect(pressedMode()).toHaveAccessibleName('Quadrants');
+
+      again.unmount();
+      sessionStorage.clear(); // a new tab
       openRun();
       await screen.findByRole('heading', { level: 1, name: 'MS' });
       expect(pressedMode()).toHaveAccessibleName('Snapshot sheet');
