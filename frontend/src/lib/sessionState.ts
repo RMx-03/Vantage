@@ -3,7 +3,7 @@ import { useMemo, useSyncExternalStore } from 'react';
 /**
  * Per-tab UI state that must outlive a page's unmount (last run, created runs, drafts).
  * Every entry is tagged with its owner, so one account never reads another's, and the
- * owner-change path in AuthContext wipes them all with `clearSession`.
+ * owner-change path in AuthContext removes every entry the next owner does not own.
  */
 const PREFIX = 'vantage:session:';
 const listeners = new Set<() => void>();
@@ -29,6 +29,15 @@ function decode<T>(raw: string | null, ownerId: string | null): T | undefined {
   return undefined;
 }
 
+function readOwner(storageKey: string): unknown {
+  try {
+    return (JSON.parse(sessionStorage.getItem(storageKey) ?? 'null') as { owner?: unknown } | null)
+      ?.owner;
+  } catch {
+    return undefined;
+  }
+}
+
 export function readSession<T>(key: string, ownerId: string | null): T | undefined {
   return decode<T>(rawGet(key), ownerId);
 }
@@ -44,10 +53,11 @@ export function writeSession<T>(key: string, ownerId: string | null, value: T | 
   listeners.forEach((l) => l());
 }
 
-export function clearSession(): void {
+/** Removes every entry except those of `keepOwner` (all of them when it is null). */
+export function clearSession(keepOwner: string | null = null): void {
   try {
     Object.keys(sessionStorage)
-      .filter((k) => k.startsWith(PREFIX))
+      .filter((k) => k.startsWith(PREFIX) && (keepOwner === null || readOwner(k) !== keepOwner))
       .forEach((k) => sessionStorage.removeItem(k));
   } catch {
     // ignore storage errors

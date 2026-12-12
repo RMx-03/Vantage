@@ -50,6 +50,16 @@ describe('sessionState', () => {
     expect(sessionStorage.getItem('other')).toBe('keep');
   });
 
+  it("keeps only the named owner's entries", () => {
+    writeSession('a', 'user-a', 1);
+    writeSession('b', 'user-b', 2);
+    sessionStorage.setItem('vantage:session:c', 'not json');
+    clearSession('user-b');
+    expect(readSession('a', 'user-a')).toBeUndefined();
+    expect(readSession('b', 'user-b')).toBe(2);
+    expect(sessionStorage.getItem('vantage:session:c')).toBeNull();
+  });
+
   it('re-renders subscribers on a write and keeps a stable value between writes', () => {
     const { result, rerender } = renderHook(() => useSessionValue<string[]>('k', 'user-a'));
     expect(result.current).toBeUndefined();

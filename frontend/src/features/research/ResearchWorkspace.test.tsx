@@ -12,7 +12,7 @@ import { msReviewRunV3, msRunning, msftInformationalRunV3 } from '../../test/fix
 import { renderWithRouter } from '../../test/renderWithRouter';
 import { mockViewport } from '../../test/mockViewport';
 import { Link, Route, Routes, useNavigate } from 'react-router-dom';
-import { writeSession } from '../../lib/sessionState';
+import { readSession, writeSession } from '../../lib/sessionState';
 
 const mockNavigate = vi.fn();
 vi.mock('react-router-dom', async (importOriginal) => {
@@ -39,6 +39,8 @@ import { useAuth } from '../../context/AuthContext';
 const authMock = vi.hoisted(() => ({
   user: null as { id: string; email: string } | null,
   signOut: vi.fn(),
+  // Bumped by a test to model a sign-out and back in; the provider bumps it on every owner change.
+  epoch: 0,
   // When true, useAuth resolves through the real AuthProvider instead of the
   // stub, so one test can exercise the provider/workspace seam end to end.
   useRealProvider: false,
@@ -54,7 +56,7 @@ vi.mock('../../context/AuthContext', async (importOriginal) => {
         : {
             user: authMock.user,
             signOut: authMock.signOut,
-            currentOwnerId: () => authMock.user?.id ?? null,
+            sessionEpoch: () => authMock.epoch,
           },
   };
 });
@@ -1132,6 +1134,70 @@ describe('ResearchWorkspace across in-app navigation', () => {
     await waitFor(() =>
       expect(vi.mocked(api.listResearchRuns).mock.calls.length).toBeGreaterThan(before)
     );
+  });
+
+  it('keeps a run being created when Terminal is clicked on the open run', async () => {
+    const runs: Record<string, ResearchRun> = {
+      [informationalRun.run_id]: informationalRun,
+      [informationalRunV3.run_id]: informationalRunV3,
+    };
+    vi.mocked(api.getResearchRun).mockImplementation(async (id) => runs[id]);
+    const created = deferred<ResearchRun>();
+    vi.mocked(api.createResearchRun).mockReturnValueOnce(created.promise);
+    renderApp(`/app/research/${informationalRun.run_id}`);
+    expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
+
+    await userEvent.type(screen.getByLabelText(/US equity symbol/i), 'MSFT');
+    await userEvent.click(screen.getByRole('button', { name: /Run research/i }));
+    await userEvent.click(screen.getByRole('link', { name: 'Terminal' }));
+    expect(screen.getByText(/Running research analysis for MSFT/)).toBeInTheDocument();
+
+    await act(async () => created.resolve(informationalRunV3));
+    expect(await screen.findByText(informationalRunV3.summary!)).toBeInTheDocument();
+  });
+
+  it('does not pull the user off the search page when an earlier run lands', async () => {
+    const runs: Record<string, ResearchRun> = {
+      [informationalRun.run_id]: informationalRun,
+      [informationalRunV3.run_id]: informationalRunV3,
+    };
+    vi.mocked(api.getResearchRun).mockImplementation(async (id) => runs[id]);
+    const first = deferred<ResearchRun>();
+    const second = deferred<ResearchRun>();
+    vi.mocked(api.createResearchRun)
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    renderApp('/app/research');
+    await userEvent.type(screen.getByLabelText(/US equity symbol/i), 'AAPL');
+    await userEvent.click(screen.getByRole('button', { name: /Run research/i }));
+    await userEvent.click(screen.getByRole('link', { name: 'Workbench' }));
+    await userEvent.click(screen.getByRole('link', { name: 'Terminal' }));
+
+    await userEvent.type(await screen.findByLabelText(/US equity symbol/i), 'MSFT');
+    await userEvent.click(screen.getByRole('button', { name: /Run research/i }));
+    await act(async () => first.resolve(informationalRun));
+    expect(screen.getByText(/Running research analysis for MSFT/)).toBeInTheDocument();
+    expect(screen.queryByText(informationalRun.summary!)).not.toBeInTheDocument();
+
+    await act(async () => second.resolve(informationalRunV3));
+    expect(await screen.findByText(informationalRunV3.summary!)).toBeInTheDocument();
+  });
+
+  it('drops a run that lands after a sign-out and back in as the same owner', async () => {
+    const created = deferred<ResearchRun>();
+    vi.mocked(api.createResearchRun).mockReturnValueOnce(created.promise);
+    const { queryClient } = renderApp('/app/research');
+    await userEvent.type(screen.getByLabelText(/US equity symbol/i), 'AAPL');
+    await userEvent.click(screen.getByRole('button', { name: /Run research/i }));
+
+    authMock.epoch += 2;
+    await act(async () => created.resolve(informationalRun));
+    expect(queryClient.getQueryData(['research-run', 'user-a', informationalRun.run_id])).toBeUndefined();
+    expect(readSession('created-runs', 'user-a')).toBeUndefined();
+    expect(readSession('last-research-path', 'user-a')).toBeUndefined();
+    expect(mockNavigate).not.toHaveBeenCalledWith(`/app/research/${informationalRun.run_id}`, {
+      replace: true,
+    });
   });
 
   it('ignores a run another owner opened in this tab', async () => {

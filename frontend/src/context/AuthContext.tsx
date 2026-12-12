@@ -13,8 +13,11 @@ interface AuthContextValue {
   signUp: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
   refreshUser: () => Promise<void>;
-  /** The owner signed in right now, for async callbacks that may outlive the render that started them. */
-  currentOwnerId: () => string | null;
+  /**
+   * Changes on every owner change, including a sign-out and back in as the same owner. An async
+   * callback compares it with the value from when it started, to drop a stale session's result.
+   */
+  sessionEpoch: () => number;
 }
 
 const AuthContext = createContext<AuthContextValue>({
@@ -24,7 +27,7 @@ const AuthContext = createContext<AuthContextValue>({
   signUp: async () => {},
   signOut: async () => {},
   refreshUser: async () => {},
-  currentOwnerId: () => null,
+  sessionEpoch: () => 0,
 });
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -37,6 +40,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // earlier generation is describing a session that no longer exists, and its
   // result must be dropped rather than applied over the newer one.
   const generationRef = useRef(0);
+  const epochRef = useRef(0);
   // Re-arms the proactive refresh after a transient failure.
   const [retryNonce, setRetryNonce] = useState(0);
 
@@ -57,9 +61,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // belongs to one owner, so drop them all (in-flight fetches are cancelled) before the
         // next owner can render.
         queryClient.clear();
-        // Per-tab session state too, but not when an owner first hydrates from nobody: that is
-        // a reload of the same tab, whose last run and created runs must survive it.
-        if (ownerIdRef.current !== null) clearSession();
+        // Per-tab session state too, except the next owner's own: hydrating from nobody is a
+        // reload of the same tab, whose last run and created runs must survive it.
+        clearSession(nextOwnerId);
+        epochRef.current += 1;
         ownerIdRef.current = nextOwnerId;
       }
 
@@ -154,11 +159,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await hydrate();
   }, [hydrate]);
 
-  const currentOwnerId = useCallback(() => ownerIdRef.current, []);
+  const sessionEpoch = useCallback(() => epochRef.current, []);
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, signIn, signUp, signOut, refreshUser, currentOwnerId }}
+      value={{ user, loading, signIn, signUp, signOut, refreshUser, sessionEpoch }}
     >
       {children}
     </AuthContext.Provider>
