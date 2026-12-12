@@ -563,4 +563,43 @@ test.describe('Research report, in-app navigation (report-modes flag on)', () =>
     await expect(page).toHaveURL(msUrl);
     await expect(page.getByRole('heading', { level: 1, name: 'MS', exact: true })).toBeVisible();
   });
+
+  test('keeps the report view and the workbench draft across the sidebar and a reload', async ({ page }) => {
+    await installFinishedRuns(page);
+    await page.route('**/api/v1/experiments**', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+    );
+
+    await page.goto(`/app/research/${msReviewRunV3.run_id}`);
+    await expect(page.getByRole('heading', { level: 1, name: 'MS', exact: true })).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('tab', { name: /^Sources/ }).click();
+    await page.getByRole('button', { name: /^Cited/ }).click();
+    const chartModes = page.getByRole('group', { name: 'Chart mode' });
+    await chartModes.getByRole('button', { name: 'Price' }).click();
+    await expect(page).toHaveURL(/\?tab=sources&filter=cited&chart=price$/);
+    const viewUrl = page.url();
+
+    const expectSameView = async () => {
+      await expect(page).toHaveURL(viewUrl);
+      await expect(page.getByRole('heading', { level: 1, name: 'MS', exact: true })).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByRole('tab', { name: /^Sources/ })).toHaveAttribute('aria-selected', 'true');
+      await expect(page.getByRole('button', { name: /^Cited/ })).toHaveAttribute('aria-pressed', 'true');
+      await expect(chartModes.getByRole('button', { name: 'Price' })).toHaveAttribute('aria-pressed', 'true');
+    };
+
+    // A half-filled Workbench form, then back to the research page through the sidebar.
+    await page.getByRole('link', { name: 'Workbench', exact: true }).click();
+    await page.getByLabel(/^Question/).fill('Half a question');
+    await page.getByRole('link', { name: 'Terminal', exact: true }).click();
+    await expectSameView();
+
+    // The draft is still there on the way back to the Workbench.
+    await page.getByRole('link', { name: 'Workbench', exact: true }).click();
+    await expect(page.getByLabel(/^Question/)).toHaveValue('Half a question');
+
+    await page.goBack();
+    await expectSameView();
+    await page.reload();
+    await expectSameView();
+  });
 });
