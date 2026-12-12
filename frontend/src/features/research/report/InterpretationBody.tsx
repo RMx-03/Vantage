@@ -85,6 +85,9 @@ export default function InterpretationBody({
         {attribution && (
           <span className={MICRO} title={ATTRIBUTION_MEANINGS[attribution]}>
             Attribution: <b className="text-on-surface">{attribution}</b>
+            {Object.hasOwn(ATTRIBUTION_MEANINGS, attribution) && (
+              <span className="sr-only">. {ATTRIBUTION_MEANINGS[attribution]}</span>
+            )}
           </span>
         )}
       </div>

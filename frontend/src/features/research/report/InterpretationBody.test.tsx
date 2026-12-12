@@ -34,6 +34,8 @@ describe('InterpretationBody', () => {
     const attribution = screen.getByText(/Attribution:/);
     expect(attribution).toHaveTextContent('Attribution: company');
     expect(attribution).toHaveAttribute('title', 'Company-specific evidence explains the move.');
+    // A title is hover-only; screen readers and keyboard users need the meaning as text.
+    expect(attribution).toHaveTextContent('Company-specific evidence explains the move.');
     expect(screen.getByText(/Morgan Stanley experienced negative multi-session returns/)).toBeInTheDocument();
   });
 
