@@ -6,12 +6,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import ResearchWorkspace from './ResearchWorkspace';
 import { AuthProvider } from '../../context/AuthContext';
 import * as api from '../../api/researchRuns';
-import { historicalRun, informationalRun } from '../../test/fixtures';
+import { historicalRun, informationalRun, informationalRunV3 } from '../../test/fixtures';
 import { msReviewRunV3, msRunning, msftInformationalRunV3 } from '../../test/fixtures';
 
 import { renderWithRouter } from '../../test/renderWithRouter';
 import { mockViewport } from '../../test/mockViewport';
-import { Link, Route, Routes } from 'react-router-dom';
+import { Link, Route, Routes, useNavigate } from 'react-router-dom';
 import { writeSession } from '../../lib/sessionState';
 
 const mockNavigate = vi.fn();
@@ -1014,6 +1014,15 @@ describe('ResearchWorkspace across in-app navigation', () => {
     vi.mocked(api.getResearchRun).mockResolvedValue(informationalRun);
   });
 
+  function BackButton() {
+    const navigate = useNavigate();
+    return (
+      <button type="button" onClick={() => navigate(-1)}>
+        Back
+      </button>
+    );
+  }
+
   // The sidebar's Terminal link targets /app/research; the open run must survive a trip away.
   function renderApp(route: string) {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -1022,6 +1031,7 @@ describe('ResearchWorkspace across in-app navigation', () => {
         <nav>
           <Link to="/app/research">Terminal</Link>
           <Link to="/app/workbench">Workbench</Link>
+          <BackButton />
         </nav>
         <Routes>
           <Route path="/app/research" element={<ResearchWorkspace />} />
@@ -1063,6 +1073,24 @@ describe('ResearchWorkspace across in-app navigation', () => {
     await userEvent.click(screen.getByRole('link', { name: 'Terminal' }));
     expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
     expect(screen.queryByText('Historical run result')).not.toBeInTheDocument();
+  });
+
+  it('steps Back to the previous run after creating a new one', async () => {
+    const runs: Record<string, ResearchRun> = {
+      [informationalRun.run_id]: informationalRun,
+      [informationalRunV3.run_id]: informationalRunV3,
+    };
+    vi.mocked(api.getResearchRun).mockImplementation(async (id) => runs[id]);
+    vi.mocked(api.createResearchRun).mockResolvedValueOnce(informationalRunV3);
+    renderApp(`/app/research/${informationalRun.run_id}`);
+    expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
+
+    await userEvent.type(screen.getByLabelText(/US equity symbol/i), 'MSFT');
+    await userEvent.click(screen.getByRole('button', { name: /Run research/i }));
+    expect(await screen.findByText(informationalRunV3.summary!)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
   });
 
   it('ignores a run another owner opened in this tab', async () => {

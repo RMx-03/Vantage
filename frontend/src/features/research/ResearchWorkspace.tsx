@@ -179,7 +179,9 @@ function OwnerWorkspace({
       writeSession(CREATED_RUNS, ownerId, [data.run_id, ...created].slice(0, 50));
       queryClient.setQueryData(['research-run', ownerId, data.run_id], data);
       queryClient.invalidateQueries({ queryKey: ['research-runs', ownerId] });
-      navigate(`/app/research/${data.run_id}`, { replace: true });
+      // From a run, push so Back returns to it. From the bare route, replace: that route
+      // redirects to the last run, so leaving it in history would make Back bounce.
+      navigate(`/app/research/${data.run_id}`, { replace: !runId });
     },
   });
 
