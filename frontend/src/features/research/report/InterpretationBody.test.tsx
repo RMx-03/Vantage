@@ -39,6 +39,14 @@ describe('InterpretationBody', () => {
     expect(screen.getByText(/Morgan Stanley experienced negative multi-session returns/)).toBeInTheDocument();
   });
 
+  it('shows an attribution this build does not know without inventing a meaning', () => {
+    const interpretation = { ...msReviewRunV3.interpretation!, attribution: 'constructor' } as never;
+    renderBody({ ...msReviewRunV3, interpretation });
+    const attribution = screen.getByText(/Attribution:/);
+    expect(attribution).toHaveTextContent(/^Attribution: constructor$/);
+    expect(attribution).not.toHaveAttribute('title');
+  });
+
   it('lists cited evidence as titled buttons that select the source', async () => {
     const { onSelectEvidence } = renderBody(msReviewRunV3);
     expect(screen.getByText('Linked evidence (3)')).toBeInTheDocument();

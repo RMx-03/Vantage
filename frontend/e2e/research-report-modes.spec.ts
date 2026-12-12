@@ -81,6 +81,9 @@ test.describe('Research report, mode D (report-modes flag on, route-mocked)', ()
     // The first wait may include the dev server building the lazy report chunk.
     await expect(page.getByText('Running research analysis for MS…')).toBeVisible({ timeout: 15_000 });
     await expect(page).toHaveURL(/\/app\/research\/[0-9a-f-]+/i);
+    // The hero form unmounted with the focus in it; the bar takes it, and one status speaks.
+    await expect(page.getByLabel(/US equity symbol/i)).toBeFocused();
+    await expect(page.getByRole('status')).toHaveCount(1);
     created.finish();
 
     // Inspect: the stacked panels under the header strip.
