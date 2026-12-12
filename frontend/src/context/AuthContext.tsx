@@ -12,6 +12,8 @@ interface AuthContextValue {
   signUp: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
   refreshUser: () => Promise<void>;
+  /** The owner signed in right now, for async callbacks that may outlive the render that started them. */
+  currentOwnerId: () => string | null;
 }
 
 const AuthContext = createContext<AuthContextValue>({
@@ -21,6 +23,7 @@ const AuthContext = createContext<AuthContextValue>({
   signUp: async () => {},
   signOut: async () => {},
   refreshUser: async () => {},
+  currentOwnerId: () => null,
 });
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -155,8 +158,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await hydrate();
   }, [hydrate]);
 
+  const currentOwnerId = useCallback(() => ownerIdRef.current, []);
+
   return (
-    <AuthContext.Provider value={{ user, loading, signIn, signUp, signOut, refreshUser }}>
+    <AuthContext.Provider
+      value={{ user, loading, signIn, signUp, signOut, refreshUser, currentOwnerId }}
+    >
       {children}
     </AuthContext.Provider>
   );

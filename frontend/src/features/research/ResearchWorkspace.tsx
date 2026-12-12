@@ -1,10 +1,4 @@
-import {
-  useState,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  type RefObject,
-} from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient, useInfiniteQuery } from '@tanstack/react-query';
 import { Navigate, useNavigate, useParams, useLocation } from 'react-router-dom';
 import { createResearchRun, listResearchRuns, getResearchRun } from '../../api/researchRuns';
@@ -43,14 +37,6 @@ export default function ResearchWorkspace() {
   const navigate = useNavigate();
   const ownerId = user?.id ?? null;
   const prevOwnerRef = useRef(user?.id);
-  const currentOwnerIdRef = useRef(ownerId);
-
-  useLayoutEffect(() => {
-    currentOwnerIdRef.current = ownerId;
-    return () => {
-      currentOwnerIdRef.current = null;
-    };
-  }, [ownerId]);
 
   useEffect(() => {
     if (prevOwnerRef.current !== undefined && prevOwnerRef.current !== user?.id) {
@@ -70,21 +56,11 @@ export default function ResearchWorkspace() {
   // Remounting on owner change is what guarantees that no run, error or input
   // a previous owner produced can survive into the next owner's session.
   return (
-    <OwnerWorkspace
-      key={ownerId ?? 'signed-out'}
-      ownerId={ownerId}
-      currentOwnerIdRef={currentOwnerIdRef}
-    />
+    <OwnerWorkspace key={ownerId ?? 'signed-out'} ownerId={ownerId} />
   );
 }
 
-function OwnerWorkspace({
-  ownerId,
-  currentOwnerIdRef,
-}: {
-  ownerId: string | null;
-  currentOwnerIdRef: RefObject<string | null>;
-}) {
+function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
   const [symbolInput, setSymbolInput] = useState('');
   const { runId } = useParams<{ runId?: string }>();
   const createdRuns = useSessionValue<string[]>(CREATED_RUNS, ownerId);
@@ -99,7 +75,14 @@ function OwnerWorkspace({
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
-  const { signOut } = useAuth();
+  const { signOut, currentOwnerId } = useAuth();
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const [prevPathname, setPrevPathname] = useState(pathname);
 
@@ -173,7 +156,9 @@ function OwnerWorkspace({
   const mutation = useMutation({
     mutationFn: (sym: string) => createResearchRun(sym),
     onSuccess: (data) => {
-      if (currentOwnerIdRef.current !== ownerId) return;
+      // Asked of the auth provider, not of this page: a run that lands after the user left
+      // the page is still theirs and is kept; one that lands after an owner switch is not.
+      if (currentOwnerId() !== ownerId) return;
 
       const created = readSession<string[]>(CREATED_RUNS, ownerId) ?? [];
       writeSession(CREATED_RUNS, ownerId, [data.run_id, ...created].slice(0, 50));
@@ -181,7 +166,13 @@ function OwnerWorkspace({
       queryClient.invalidateQueries({ queryKey: ['research-runs', ownerId] });
       // From a run, push so Back returns to it. From the bare route, replace: that route
       // redirects to the last run, so leaving it in history would make Back bounce.
-      navigate(`/app/research/${data.run_id}`, { replace: !runId });
+      if (mountedRef.current) {
+        navigate(`/app/research/${data.run_id}`, { replace: !runId });
+      } else {
+        // Mounted, the run page stores its own path once loaded. Writing it here while mounted
+        // would make the bare route redirect and remount this workspace mid-navigation.
+        writeSession(LAST_PATH, ownerId, `/app/research/${data.run_id}`);
+      }
     },
   });
 

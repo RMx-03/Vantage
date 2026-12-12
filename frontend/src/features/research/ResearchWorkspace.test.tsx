@@ -51,7 +51,11 @@ vi.mock('../../context/AuthContext', async (importOriginal) => {
     useAuth: () =>
       authMock.useRealProvider
         ? actual.useAuth()
-        : { user: authMock.user, signOut: authMock.signOut },
+        : {
+            user: authMock.user,
+            signOut: authMock.signOut,
+            currentOwnerId: () => authMock.user?.id ?? null,
+          },
   };
 });
 
@@ -1026,7 +1030,7 @@ describe('ResearchWorkspace across in-app navigation', () => {
   // The sidebar's Terminal link targets /app/research; the open run must survive a trip away.
   function renderApp(route: string) {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    return renderWithRouter(
+    const view = renderWithRouter(
       <QueryClientProvider client={queryClient}>
         <nav>
           <Link to="/app/research">Terminal</Link>
@@ -1041,6 +1045,7 @@ describe('ResearchWorkspace across in-app navigation', () => {
       </QueryClientProvider>,
       { route }
     );
+    return { ...view, queryClient };
   }
 
   it('returns to the open run after visiting another page', async () => {
@@ -1091,6 +1096,27 @@ describe('ResearchWorkspace across in-app navigation', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
+  });
+
+  it('keeps a run whose creation finishes after the page was left', async () => {
+    const created = deferred<ResearchRun>();
+    vi.mocked(api.createResearchRun).mockReturnValueOnce(created.promise);
+    const { queryClient } = renderApp('/app/research');
+    await userEvent.type(screen.getByLabelText(/US equity symbol/i), 'AAPL');
+    await userEvent.click(screen.getByRole('button', { name: /Run research/i }));
+    await userEvent.click(screen.getByRole('link', { name: 'Workbench' }));
+
+    await act(async () => created.resolve(informationalRun));
+    // Still on the page the user chose; the run is kept and History is due a refresh.
+    expect(screen.getByText('Workbench page')).toBeInTheDocument();
+    expect(queryClient.getQueryData(['research-run', 'user-a', informationalRun.run_id])).toEqual(
+      informationalRun
+    );
+    expect(queryClient.getQueryState(['research-runs', 'user-a'])?.isInvalidated).toBe(true);
+
+    await userEvent.click(screen.getByRole('link', { name: 'Terminal' }));
+    expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
+    expect(screen.queryByText('Historical run result')).not.toBeInTheDocument();
   });
 
   it('ignores a run another owner opened in this tab', async () => {
