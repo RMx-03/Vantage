@@ -34,7 +34,8 @@ export default function RunningPanel({
       <span className="text-xs font-label text-outline pl-6">
         Fetching the EOD snapshot, news evidence, and interpretation
       </span>
-      <span className="text-xs font-label text-outline pl-6">{elapsed}s elapsed</span>
+      {/* Hidden from the live region, which would otherwise re-announce every second. */}
+      <span aria-hidden="true" className="text-xs font-label text-outline pl-6">{elapsed}s elapsed</span>
       {exhausted && (
         <div className="pl-6 flex flex-col gap-2 items-start">
           <p className="text-xs font-label text-on-surface-variant">

@@ -79,6 +79,10 @@ function OwnerWorkspace({
   const [showHistory, setShowHistory] = useState(false);
   // The report's mode for this session: it outlives each run's report and is never saved.
   const [reportMode, setReportMode] = useState<ReportMode>();
+  // Leaving the hero unmounts whatever held focus there (form, history drawer trigger), so the
+  // report's bar takes focus when it mounts after the hero; a run opened by address keeps none.
+  const [heroShown, setHeroShown] = useState(!runId);
+  if (!runId && !heroShown) setHeroShown(true);
 
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -200,9 +204,11 @@ function OwnerWorkspace({
                 submitting: mutation.isPending,
                 valid: isValidSymbol,
                 onViewHistory: () => setShowHistory(!showHistory),
+                autoFocus: heroShown,
               }}
               report={
-                selectedRun && !showRouteRunError
+                // Hidden while a new run starts, as in the hero, so one status speaks at a time.
+                selectedRun && !showRouteRunError && !mutation.isPending
                   ? {
                       run: selectedRun,
                       history: allRuns,

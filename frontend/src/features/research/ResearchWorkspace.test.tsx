@@ -66,7 +66,7 @@ function WorkspaceAuthBridge() {
   return null;
 }
 
-import type { SafeError } from '../../types/research';
+import type { ResearchRun, SafeError } from '../../types/research';
 
 vi.mock('../../api/researchRuns', () => {
   class ApiError extends Error {
@@ -939,6 +939,59 @@ describe('ResearchWorkspace report modes flag', () => {
       vi.unstubAllGlobals();
       localStorage.clear();
     }
+  });
+
+  it('moves focus to the workspace bar when the first run opens from the hero', async () => {
+    vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
+    vi.mocked(api.createResearchRun).mockResolvedValueOnce(msReviewRunV3);
+    renderWorkspace();
+    await userEvent.type(screen.getByLabelText('US equity symbol'), 'MS{Enter}');
+    await screen.findByRole('heading', { level: 1, name: 'MS' });
+    expect(screen.queryByText('Agentic Quant Terminal')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('US equity symbol')).toHaveFocus();
+  });
+
+  it('moves focus to the workspace bar when a run opens from the hero history drawer', async () => {
+    vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
+    vi.mocked(api.getResearchRun).mockResolvedValue(msftInformationalRunV3);
+    renderWorkspace();
+    await userEvent.click(screen.getByRole('button', { name: 'View History' }));
+    await userEvent.click(await screen.findByRole('link', { name: /MSFT/ }));
+    await screen.findByRole('heading', { level: 1, name: 'MSFT' });
+    expect(screen.getByLabelText('US equity symbol')).toHaveFocus();
+  });
+
+  it('leaves focus alone when a run is opened directly by its address', async () => {
+    vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
+    openRun();
+    await screen.findByRole('heading', { level: 1, name: 'MS' });
+    expect(screen.getByLabelText('US equity symbol')).not.toHaveFocus();
+  });
+
+  it('shows one status region while a new run starts from a running one', async () => {
+    vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
+    vi.mocked(api.getResearchRun).mockResolvedValue(msRunning);
+    const created = deferred<ResearchRun>();
+    vi.mocked(api.createResearchRun).mockReturnValueOnce(created.promise);
+    renderWorkspace({ route: `/app/research/${msRunning.run_id}` });
+    await screen.findByText('Running research analysis for MS…');
+
+    await userEvent.type(screen.getByLabelText('US equity symbol'), 'MSFT');
+    await userEvent.click(screen.getByRole('button', { name: /Run research/i }));
+    expect(screen.getAllByRole('status')).toHaveLength(1);
+    expect(screen.getByRole('status')).toHaveTextContent('Running research analysis for MSFT');
+
+    vi.mocked(api.getResearchRun).mockResolvedValue(msftInformationalRunV3);
+    await act(async () => created.resolve(msftInformationalRunV3));
+    expect(await screen.findByRole('heading', { level: 1, name: 'MSFT' })).toBeInTheDocument();
+  });
+
+  it('keeps the per-second elapsed count out of the running announcement', async () => {
+    vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
+    vi.mocked(api.getResearchRun).mockResolvedValue(msRunning);
+    openRun();
+    await screen.findByText('Running research analysis for MS…');
+    expect(screen.getByText(/s elapsed$/)).toHaveAttribute('aria-hidden', 'true');
   });
 
   it('keeps the running panel for a running run while the flag is on', async () => {

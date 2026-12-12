@@ -15,7 +15,8 @@ export default function WorkspaceBar({
   submitting,
   valid,
   onViewHistory,
-}: ComponentProps<typeof SymbolSearchForm> & { onViewHistory: () => void }) {
+  autoFocus,
+}: ComponentProps<typeof SymbolSearchForm> & { onViewHistory: () => void; autoFocus?: boolean }) {
   const inputId = useId();
   return (
     <form onSubmit={onSubmit} className="flex flex-wrap items-center gap-x-3 gap-y-2 shrink-0">
@@ -25,6 +26,7 @@ export default function WorkspaceBar({
       <div className="bg-surface-container-low border border-outline-variant focus-within:border-primary transition-colors w-48">
         <input
           id={inputId}
+          autoFocus={autoFocus}
           type="text"
           value={value}
           onChange={(e) => onChange(e.target.value)}
