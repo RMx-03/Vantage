@@ -1,13 +1,20 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom';
+import { useEffect } from 'react';
+import { MemoryRouter, Route, Routes, useLocation, useNavigationType, useParams } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '../../api/experiments';
 import { ApiError } from '../../api/researchRuns';
 import type { Experiment, ExperimentPlan, ExperimentSummary } from '../../types/experiments';
 import { SURVIVORSHIP_LABEL } from '../../types/experiments';
 import WorkbenchPage from './WorkbenchPage';
+
+const auth = vi.hoisted(() => ({ owner: 'owner-1' }));
+vi.mock('../../context/AuthContext', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../context/AuthContext')>()),
+  useAuth: () => ({ user: { id: auth.owner } }),
+}));
 
 const plan: ExperimentPlan = {
   end: '2024-12-31',
@@ -36,11 +43,23 @@ function ResultProbe() {
   return <span>result {useParams().experimentId}</span>;
 }
 
-function renderPage() {
+const location = { search: '', navType: '' };
+function LocationProbe() {
+  const { search } = useLocation();
+  const navType = useNavigationType();
+  useEffect(() => {
+    location.search = search;
+    location.navType = navType;
+  });
+  return null;
+}
+
+function renderPage(url = '/app/workbench') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/app/workbench']}>
+      <MemoryRouter initialEntries={['/app', url]} initialIndex={1}>
+        <LocationProbe />
         <Routes>
           <Route path="/app/workbench" element={<WorkbenchPage />} />
           <Route path="/app/workbench/:experimentId" element={<ResultProbe />} />
@@ -62,7 +81,10 @@ beforeEach(() => {
   vi.spyOn(api, 'listExperiments').mockResolvedValue([summary]);
 });
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  auth.owner = 'owner-1';
+});
 
 describe('WorkbenchPage', () => {
   it('always shows the survivorship label and the owner history', async () => {
@@ -170,5 +192,65 @@ describe('WorkbenchPage', () => {
       'href',
       '/app/workbench/compare?ids=exp-old,exp-b'
     );
+  });
+
+  it('keeps the picks in the url without adding a Back step, and reads them back', async () => {
+    vi.spyOn(api, 'listExperiments').mockResolvedValue([
+      summary,
+      { ...summary, id: 'exp-b', question: 'Second question' },
+    ]);
+    const view = renderPage();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('checkbox', { name: /Earlier question/ }));
+    await user.click(screen.getByRole('checkbox', { name: /Second question/ }));
+    expect(location.search).toBe('?pick=exp-old%2Cexp-b');
+    expect(location.navType).toBe('REPLACE');
+    view.unmount();
+
+    renderPage('/app/workbench?pick=exp-old,exp-b,exp-gone');
+    expect(await screen.findByRole('checkbox', { name: /Earlier question/ })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /Second question/ })).toBeChecked();
+    // An id the list no longer has is not counted.
+    expect(screen.getByRole('link', { name: /Compare 2/ })).toHaveAttribute(
+      'href',
+      '/app/workbench/compare?ids=exp-old,exp-b'
+    );
+  });
+});
+
+describe('WorkbenchPage draft', () => {
+  it('keeps a half-filled form after leaving the page and coming back', async () => {
+    const view = renderPage();
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText(/^Question/), 'Half a question');
+    await user.selectOptions(screen.getByLabelText(/^Template/), 'momentum_top_k');
+    view.unmount();
+
+    renderPage();
+    expect(screen.getByLabelText(/^Question/)).toHaveValue('Half a question');
+    expect(screen.getByLabelText(/^Template/)).toHaveValue('momentum_top_k');
+    expect(screen.getByLabelText(/^Benchmark/)).toHaveValue('SPY');
+  });
+
+  it("does not show one owner's draft to another", async () => {
+    const view = renderPage();
+    await userEvent.setup().type(screen.getByLabelText(/^Question/), 'Mine');
+    view.unmount();
+
+    auth.owner = 'owner-2';
+    renderPage();
+    expect(screen.getByLabelText(/^Question/)).toHaveValue('');
+  });
+
+  it('drops the draft once the experiment is accepted', async () => {
+    vi.spyOn(api, 'createExperiment').mockResolvedValue({ id: 'exp-new' } as Experiment);
+    const view = renderPage();
+    const user = await fillValidForm();
+    await user.click(screen.getByRole('button', { name: /Run simulation/ }));
+    await screen.findByText('result exp-new');
+    view.unmount();
+
+    renderPage();
+    expect(screen.getByLabelText(/^Question/)).toHaveValue('');
   });
 });

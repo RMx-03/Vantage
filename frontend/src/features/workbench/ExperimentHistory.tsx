@@ -1,6 +1,5 @@
-import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { listExperiments } from '../../api/experiments';
 import { MicroLabel, Panel, PanelHeader, StatusChip } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
@@ -12,9 +11,23 @@ export default function ExperimentHistory() {
     queryKey: ['experiments', ownerId],
     queryFn: () => listExperiments(50),
   });
-  const [picked, setPicked] = useState<string[]>([]);
-  const toggle = (id: string) =>
-    setPicked((prev) => (prev.includes(id) ? prev.filter((p) => p !== id) : [...prev, id]));
+  // Picks live in the url, so leaving for a result and coming back by Back keeps them.
+  const [params, setParams] = useSearchParams();
+  const picked = (params.get('pick') ?? '')
+    .split(',')
+    .filter((id) => data?.some((item) => item.id === id));
+  const toggle = (id: string) => {
+    const next = picked.includes(id) ? picked.filter((p) => p !== id) : [...picked, id];
+    setParams(
+      (prev) => {
+        const out = new URLSearchParams(prev);
+        if (next.length) out.set('pick', next.join(','));
+        else out.delete('pick');
+        return out;
+      },
+      { replace: true },
+    );
+  };
   const comparable = picked.length >= 2 && picked.length <= 4;
 
   return (

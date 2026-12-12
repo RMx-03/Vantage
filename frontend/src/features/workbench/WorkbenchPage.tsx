@@ -4,31 +4,48 @@ import { useNavigate } from 'react-router-dom';
 import { createExperiment, planExperiment } from '../../api/experiments';
 import { ApiError } from '../../api/researchRuns';
 import { useAuth } from '../../context/AuthContext';
+import { readSession, writeSession } from '../../lib/sessionState';
 import { SURVIVORSHIP_LABEL, type ExperimentSpec } from '../../types/experiments';
 import ExperimentForm from './ExperimentForm';
 import ExperimentHistory from './ExperimentHistory';
 import PlanPreview from './PlanPreview';
-import { EMPTY_FORM, buildSpec, type FormErrors, type FormField } from './specBuilder';
+import { EMPTY_FORM, buildSpec, type ExperimentForm as Form, type FormErrors, type FormField } from './specBuilder';
+
+const DRAFT = 'workbench-draft';
+
+/** The tab's saved draft over the empty form; anything but a string field is ignored. */
+function readDraft(ownerId: string | null): Form {
+  const saved = readSession<Record<string, unknown>>(DRAFT, ownerId) ?? {};
+  const form = { ...EMPTY_FORM };
+  for (const k of Object.keys(EMPTY_FORM) as FormField[]) {
+    if (typeof saved[k] === 'string') (form as Record<FormField, string>)[k] = saved[k];
+  }
+  return form;
+}
 
 export default function WorkbenchPage() {
-  const [form, setForm] = useState(EMPTY_FORM);
+  const ownerId = useAuth().user?.id ?? null;
+  // The draft outlives the page in this tab, so leaving and coming back keeps the user's input.
+  const [form, setForm] = useState(() => readDraft(ownerId));
   const [errors, setErrors] = useState<FormErrors>({});
   const [attempt, setAttempt] = useState(0);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const ownerId = useAuth().user?.id ?? null;
 
   const preview = useMutation({ mutationFn: (spec: ExperimentSpec) => planExperiment(spec) });
   const start = useMutation({
     mutationFn: (spec: ExperimentSpec) => createExperiment(spec),
     onSuccess: (experiment) => {
+      writeSession(DRAFT, ownerId, undefined);
       void queryClient.invalidateQueries({ queryKey: ['experiments', ownerId] });
       navigate(`/app/workbench/${experiment.id}`);
     },
   });
 
   const change = (field: FormField, value: string) => {
-    setForm((prev) => ({ ...prev, [field]: value }));
+    const next = { ...form, [field]: value };
+    setForm(next);
+    writeSession(DRAFT, ownerId, next);
     preview.reset();
   };
 
