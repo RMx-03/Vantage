@@ -1,12 +1,11 @@
 import { useSyncExternalStore } from 'react';
 import type { DirectionTheme, DisplayPreferences, ReportMode } from '../types/research';
 import { writeSession } from './sessionState';
+import { SESSION_REPORT_MODE } from './tabState';
 
 const KEY = 'vantage:display';
 const DEFAULTS: DisplayPreferences = { direction: 'greenred', mode: 'A' };
 const MODES: readonly ReportMode[] = ['A', 'B', 'C', 'D'];
-/** The tab's session store key for a mode chosen in the report header, over the saved one. */
-export const SESSION_REPORT_MODE = 'report-mode';
 export const isReportMode = (m: unknown): m is ReportMode => MODES.includes(m as ReportMode);
 const DIRECTIONS: readonly DirectionTheme[] = ['greenred', 'blueorange'];
 /** Same-tab subscribers; the `storage` event only reaches other tabs. */

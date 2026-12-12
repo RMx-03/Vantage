@@ -5,13 +5,13 @@ import { createExperiment, planExperiment } from '../../api/experiments';
 import { ApiError } from '../../api/researchRuns';
 import { useAuth } from '../../context/AuthContext';
 import { readSession, writeSession } from '../../lib/sessionState';
+import { WORKBENCH_DRAFT as DRAFT } from '../../lib/tabState';
 import { SURVIVORSHIP_LABEL, TEMPLATE_LABELS, type ExperimentSpec } from '../../types/experiments';
 import ExperimentForm from './ExperimentForm';
 import ExperimentHistory from './ExperimentHistory';
 import PlanPreview from './PlanPreview';
 import { EMPTY_FORM, buildSpec, type ExperimentForm as Form, type FormErrors, type FormField } from './specBuilder';
 
-const DRAFT = 'workbench-draft';
 
 /** Values a select can show; a draft from an older build may hold one it no longer has. */
 const CHOICES: Partial<Record<FormField, readonly string[]>> = {

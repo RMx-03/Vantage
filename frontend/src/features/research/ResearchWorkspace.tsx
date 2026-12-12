@@ -15,7 +15,8 @@ import { recentSymbols } from './runChrome';
 import { Drawer } from '../../components/ui';
 import { lazy, Suspense } from 'react';
 import { reportModesEnabled } from '../../lib/flags';
-import { isReportMode, SESSION_REPORT_MODE } from '../../lib/displayPreferences';
+import { isReportMode } from '../../lib/displayPreferences';
+import { CREATED_RUNS, LAST_RESEARCH_PATH as LAST_PATH, SESSION_REPORT_MODE } from '../../lib/tabState';
 import { readSession, useSessionValue, writeSession } from '../../lib/sessionState';
 import ReportLoadBoundary from './report/ReportLoadBoundary';
 
@@ -29,9 +30,6 @@ const loadingLine = (
 );
 
 const SYMBOL_PATTERN = /^[A-Z][A-Z0-9.]{0,9}$/;
-const LAST_PATH = 'last-research-path';
-// Runs created in this tab, newest first: "historical" means a run not created here.
-const CREATED_RUNS = 'created-runs';
 
 export default function ResearchWorkspace() {
   const { user } = useAuth();
