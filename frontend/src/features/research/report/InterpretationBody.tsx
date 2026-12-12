@@ -57,6 +57,8 @@ export default function InterpretationBody({
   const score = i.sentiment_score;
   // Widened on purpose: a newer backend may send a value this build does not know.
   const attribution: string | null | undefined = i.attribution;
+  const meaning =
+    attribution && Object.hasOwn(ATTRIBUTION_MEANINGS, attribution) ? ATTRIBUTION_MEANINGS[attribution] : undefined;
   const sources = new Map(run.sources.map((s, n) => [s.evidence_id, { s, n: n + 1 }]));
 
   return (
@@ -83,11 +85,9 @@ export default function InterpretationBody({
           </>
         )}
         {attribution && (
-          <span className={MICRO} title={ATTRIBUTION_MEANINGS[attribution]}>
+          <span className={MICRO} title={meaning}>
             Attribution: <b className="text-on-surface">{attribution}</b>
-            {Object.hasOwn(ATTRIBUTION_MEANINGS, attribution) && (
-              <span className="sr-only">. {ATTRIBUTION_MEANINGS[attribution]}</span>
-            )}
+            {meaning && <span className="sr-only">. {meaning}</span>}
           </span>
         )}
       </div>

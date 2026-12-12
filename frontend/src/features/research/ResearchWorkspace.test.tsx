@@ -951,6 +951,23 @@ describe('ResearchWorkspace report modes flag', () => {
     expect(screen.getByLabelText('US equity symbol')).toHaveFocus();
   });
 
+  it('moves focus to the workspace bar when a run opens from the hero history drawer', async () => {
+    vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
+    vi.mocked(api.getResearchRun).mockResolvedValue(msftInformationalRunV3);
+    renderWorkspace();
+    await userEvent.click(screen.getByRole('button', { name: 'View History' }));
+    await userEvent.click(await screen.findByRole('link', { name: /MSFT/ }));
+    await screen.findByRole('heading', { level: 1, name: 'MSFT' });
+    expect(screen.getByLabelText('US equity symbol')).toHaveFocus();
+  });
+
+  it('leaves focus alone when a run is opened directly by its address', async () => {
+    vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
+    openRun();
+    await screen.findByRole('heading', { level: 1, name: 'MS' });
+    expect(screen.getByLabelText('US equity symbol')).not.toHaveFocus();
+  });
+
   it('shows one status region while a new run starts from a running one', async () => {
     vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
     vi.mocked(api.getResearchRun).mockResolvedValue(msRunning);

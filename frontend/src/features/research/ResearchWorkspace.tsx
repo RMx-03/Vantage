@@ -79,8 +79,10 @@ function OwnerWorkspace({
   const [showHistory, setShowHistory] = useState(false);
   // The report's mode for this session: it outlives each run's report and is never saved.
   const [reportMode, setReportMode] = useState<ReportMode>();
-  // The hero form, and the focus in it, unmount when its run opens; the bar takes focus instead.
-  const [openedFromHero, setOpenedFromHero] = useState(false);
+  // Leaving the hero unmounts whatever held focus there (form, history drawer trigger), so the
+  // report's bar takes focus when it mounts after the hero; a run opened by address keeps none.
+  const [heroShown, setHeroShown] = useState(!runId);
+  if (!runId && !heroShown) setHeroShown(true);
 
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -155,7 +157,6 @@ function OwnerWorkspace({
       if (currentOwnerIdRef.current !== ownerId) return;
 
       setLiveRunId(data.run_id);
-      if (!runId) setOpenedFromHero(true);
       queryClient.setQueryData(['research-run', ownerId, data.run_id], data);
       queryClient.invalidateQueries({ queryKey: ['research-runs', ownerId] });
       navigate(`/app/research/${data.run_id}`, { replace: true });
@@ -203,7 +204,7 @@ function OwnerWorkspace({
                 submitting: mutation.isPending,
                 valid: isValidSymbol,
                 onViewHistory: () => setShowHistory(!showHistory),
-                autoFocus: openedFromHero,
+                autoFocus: heroShown,
               }}
               report={
                 // Hidden while a new run starts, as in the hero, so one status speaks at a time.
