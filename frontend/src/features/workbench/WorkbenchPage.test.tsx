@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect } from 'react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigationType, useParams } from 'react-router-dom';
@@ -9,6 +9,7 @@ import { ApiError } from '../../api/researchRuns';
 import type { Experiment, ExperimentPlan, ExperimentSummary } from '../../types/experiments';
 import { SURVIVORSHIP_LABEL } from '../../types/experiments';
 import WorkbenchPage from './WorkbenchPage';
+import { readSession, writeSession } from '../../lib/sessionState';
 
 const auth = vi.hoisted(() => ({ owner: 'owner-1' }));
 vi.mock('../../context/AuthContext', async (importOriginal) => ({
@@ -56,7 +57,8 @@ function LocationProbe() {
 
 function renderPage(url = '/app/workbench') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  // A fresh element each time, so a rerender reaches the page (an identical one is skipped).
+  const tree = () => (
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/app', url]} initialIndex={1}>
         <LocationProbe />
@@ -67,6 +69,8 @@ function renderPage(url = '/app/workbench') {
       </MemoryRouter>
     </QueryClientProvider>
   );
+  const view = render(tree());
+  return { ...view, again: () => view.rerender(tree()) };
 }
 
 async function fillValidForm() {
@@ -194,6 +198,20 @@ describe('WorkbenchPage', () => {
     );
   });
 
+  it('keeps both of two picks made before the page re-renders', async () => {
+    vi.spyOn(api, 'listExperiments').mockResolvedValue([
+      summary,
+      { ...summary, id: 'exp-b', question: 'Second question' },
+    ]);
+    renderPage();
+    const first = await screen.findByRole('checkbox', { name: /Earlier question/ });
+    act(() => {
+      fireEvent.click(first);
+      fireEvent.click(screen.getByRole('checkbox', { name: /Second question/ }));
+    });
+    expect(screen.getByRole('link', { name: /Compare 2/ })).toBeInTheDocument();
+  });
+
   it('keeps the picks in the url without adding a Back step, and reads them back', async () => {
     vi.spyOn(api, 'listExperiments').mockResolvedValue([
       summary,
@@ -252,5 +270,30 @@ describe('WorkbenchPage draft', () => {
 
     renderPage();
     expect(screen.getByLabelText(/^Question/)).toHaveValue('');
+  });
+
+  it("starts a fresh form when the owner changes under the open page, and never files the old draft as theirs", async () => {
+    const view = renderPage();
+    await userEvent.setup().type(screen.getByLabelText(/^Question/), 'Confidential');
+    auth.owner = 'owner-2';
+    view.again();
+    expect(screen.getByLabelText(/^Question/)).toHaveValue('');
+    await userEvent.setup().type(screen.getByLabelText(/^Question/), 'B');
+    expect(readSession<{ question: string }>('workbench-draft', 'owner-2')?.question).toBe('B');
+  });
+
+  it('restores only values the form can show', () => {
+    writeSession('workbench-draft', 'owner-1', {
+      question: 'Kept',
+      template: 'renamed_template',
+      lookback: '999',
+      symbols: 42,
+    });
+    renderPage();
+    expect(screen.getByLabelText(/^Question/)).toHaveValue('Kept');
+    expect(screen.getByLabelText(/^Template/)).toHaveValue('buy_and_hold');
+    // The hold template has no candidates grid; an unknown one would show it beside 'hold'.
+    expect(screen.queryByLabelText(/^Candidates/)).toBeNull();
+    expect(screen.getByLabelText(/^Symbols/)).toHaveValue('');
   });
 });

@@ -68,7 +68,7 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
   const createdRuns = useSessionValue<string[]>(CREATED_RUNS, ownerId);
   const [showHistory, setShowHistory] = useState(false);
   // The header's mode choice: it outlives each run's report and the page in this tab, is
-  // never saved, and gives way when Settings saves a mode.
+  // never saved, and gives way when Settings in this tab saves a mode.
   const storedMode = useSessionValue<ReportMode>(SESSION_REPORT_MODE, ownerId);
   const reportMode = isReportMode(storedMode) ? storedMode : undefined;
   // Leaving the hero unmounts whatever held focus there (form, history drawer trigger), so the

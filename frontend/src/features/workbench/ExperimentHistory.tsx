@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
+import { useUpdateSearch } from '../../lib/searchParams';
 import { listExperiments } from '../../api/experiments';
 import { MicroLabel, Panel, PanelHeader, StatusChip } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
@@ -12,22 +13,18 @@ export default function ExperimentHistory() {
     queryFn: () => listExperiments(50),
   });
   // Picks live in the url, so leaving for a result and coming back by Back keeps them.
-  const [params, setParams] = useSearchParams();
-  const picked = (params.get('pick') ?? '')
-    .split(',')
-    .filter((id) => data?.some((item) => item.id === id));
-  const toggle = (id: string) => {
-    const next = picked.includes(id) ? picked.filter((p) => p !== id) : [...picked, id];
-    setParams(
-      (prev) => {
-        const out = new URLSearchParams(prev);
-        if (next.length) out.set('pick', next.join(','));
-        else out.delete('pick');
-        return out;
-      },
-      { replace: true },
-    );
-  };
+  const [params] = useSearchParams();
+  const picks = (p: URLSearchParams) => (p.get('pick') ?? '').split(',').filter(Boolean);
+  const picked = picks(params).filter((id) => data?.some((item) => item.id === id));
+  const updateSearch = useUpdateSearch();
+  // From the live URL, so a second quick click builds on the first.
+  const toggle = (id: string) =>
+    updateSearch((p) => {
+      const now = picks(p);
+      const next = now.includes(id) ? now.filter((x) => x !== id) : [...now, id];
+      if (next.length) p.set('pick', next.join(','));
+      else p.delete('pick');
+    });
   const comparable = picked.length >= 2 && picked.length <= 4;
 
   return (

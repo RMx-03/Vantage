@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { useUpdateSearch } from '../../../lib/searchParams';
 import { ApiError, getPriceWindow } from '../../../api/researchRuns';
 import QualityDot from '../../../components/ui/QualityDot';
 import SignedValue from '../../../components/ui/SignedValue';
@@ -94,18 +95,10 @@ export default function PriceWindowPanel({
   fit?: boolean;
 }) {
   // In the url, so the mode survives leaving the page, Back and reload; Relative is the default.
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
   const mode: Mode = params.get('chart') === 'price' ? 'price' : 'relative';
-  const setMode = (m: Mode) =>
-    setParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        if (m === 'price') next.set('chart', m);
-        else next.delete('chart');
-        return next;
-      },
-      { replace: true },
-    );
+  const updateSearch = useUpdateSearch();
+  const setMode = (m: Mode) => updateSearch((p) => (m === 'price' ? p.set('chart', m) : p.delete('chart')));
   // Only a finished run with a snapshot has a stored window; asking for any other would 404.
   const enabled = run.workflow_status === 'succeeded' && run.snapshot !== null;
   const query = useQuery({

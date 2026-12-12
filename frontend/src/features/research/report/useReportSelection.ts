@@ -1,5 +1,6 @@
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { useUpdateSearch } from '../../../lib/searchParams';
 import type { ResearchRun, SourceType } from '../../../types/research';
 
 export interface ReportSelection {
@@ -89,40 +90,31 @@ function readSelection(params: URLSearchParams, run: Pick<ResearchRun, 'reasons'
   };
 }
 
-/** `params` with the selection written in; defaults are left out, other params kept. */
-function writeSelection(params: URLSearchParams, s: ReportSelection): URLSearchParams {
-  const next = new URLSearchParams(params);
+/** Writes the selection into `params`; defaults are left out, other params kept. */
+function writeSelection(params: URLSearchParams, s: ReportSelection): void {
   for (const k of KEYS) {
     const v = s[k];
-    if (v === null || v === initialSelection[k]) next.delete(k);
-    else next.set(k, v);
+    if (v === null || v === initialSelection[k]) params.delete(k);
+    else params.set(k, v);
   }
-  return next;
 }
 
 /** The report's selection, kept in the URL so it survives leaving the page, Back and reload. */
 export function useReportSelection(run: Pick<ResearchRun, 'reasons' | 'sources'>) {
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
   const selection = useMemo(() => readSelection(params, run), [params, run]);
-  // Two actions in one event (QuadrantsLayout) must build on each other, before any re-render.
-  const latest = useRef({ selection, setParams });
-  useLayoutEffect(() => {
-    latest.current = { selection, setParams };
-  });
-  // Stable callbacks, so memoised panels do not re-render on every selection change.
+  const updateSearch = useUpdateSearch();
+  // Callbacks stable across selection changes, so memoised panels do not re-render on each.
   const actions = useMemo(() => {
-    const dispatch = (a: ReportSelectionAction) => {
-      const next = reportSelectionReducer(latest.current.selection, a);
-      latest.current.selection = next;
-      // replace: a tab or filter click must not add a Back step.
-      latest.current.setParams((prev) => writeSelection(prev, next), { replace: true });
-    };
+    // From the live URL, so two actions in one click (QuadrantsLayout) build on each other.
+    const dispatch = (a: ReportSelectionAction) =>
+      updateSearch((p) => writeSelection(p, reportSelectionReducer(readSelection(p, run), a)));
     return {
       selectReason: (code: string) => dispatch({ type: 'selectReason', code }),
       selectEvidence: (id: string, facts: EvidenceFacts) => dispatch({ type: 'selectEvidence', id, facts }),
       setFilter: (filter: string) => dispatch({ type: 'setFilter', filter }),
       setTab: (tab: string) => dispatch({ type: 'setTab', tab }),
     };
-  }, []);
+  }, [updateSearch, run]);
   return { selection, ...actions };
 }

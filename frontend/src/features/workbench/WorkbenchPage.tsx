@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { createExperiment, planExperiment } from '../../api/experiments';
 import { ApiError } from '../../api/researchRuns';
 import { useAuth } from '../../context/AuthContext';
 import { readSession, writeSession } from '../../lib/sessionState';
-import { SURVIVORSHIP_LABEL, type ExperimentSpec } from '../../types/experiments';
+import { SURVIVORSHIP_LABEL, TEMPLATE_LABELS, type ExperimentSpec } from '../../types/experiments';
 import ExperimentForm from './ExperimentForm';
 import ExperimentHistory from './ExperimentHistory';
 import PlanPreview from './PlanPreview';
@@ -13,18 +13,30 @@ import { EMPTY_FORM, buildSpec, type ExperimentForm as Form, type FormErrors, ty
 
 const DRAFT = 'workbench-draft';
 
-/** The tab's saved draft over the empty form; anything but a string field is ignored. */
+/** Values a select can show; a draft from an older build may hold one it no longer has. */
+const CHOICES: Partial<Record<FormField, readonly string[]>> = {
+  template: Object.keys(TEMPLATE_LABELS),
+  lookback: ['126', '252'],
+};
+
+/** The tab's saved draft over the empty form, keeping only values the form can show. */
 function readDraft(ownerId: string | null): Form {
   const saved = readSession<Record<string, unknown>>(DRAFT, ownerId) ?? {};
   const form = { ...EMPTY_FORM };
   for (const k of Object.keys(EMPTY_FORM) as FormField[]) {
-    if (typeof saved[k] === 'string') (form as Record<FormField, string>)[k] = saved[k];
+    const v = saved[k];
+    if (typeof v === 'string' && (CHOICES[k]?.includes(v) ?? true)) (form as Record<FormField, string>)[k] = v;
   }
   return form;
 }
 
+/** One page per owner, so an account change under an open page starts from that owner's draft. */
 export default function WorkbenchPage() {
   const ownerId = useAuth().user?.id ?? null;
+  return <OwnerWorkbench key={ownerId ?? 'signed-out'} ownerId={ownerId} />;
+}
+
+function OwnerWorkbench({ ownerId }: { ownerId: string | null }) {
   // The draft outlives the page in this tab, so leaving and coming back keeps the user's input.
   const [form, setForm] = useState(() => readDraft(ownerId));
   const [errors, setErrors] = useState<FormErrors>({});
@@ -36,18 +48,18 @@ export default function WorkbenchPage() {
   const start = useMutation({
     mutationFn: (spec: ExperimentSpec) => createExperiment(spec),
     onSuccess: (experiment) => {
-      writeSession(DRAFT, ownerId, undefined);
+      // Only this owner's draft: the result may land after another account signed in.
+      if (readSession(DRAFT, ownerId) !== undefined) writeSession(DRAFT, ownerId, undefined);
       void queryClient.invalidateQueries({ queryKey: ['experiments', ownerId] });
       navigate(`/app/workbench/${experiment.id}`);
     },
   });
 
   const change = (field: FormField, value: string) => {
-    const next = { ...form, [field]: value };
-    setForm(next);
-    writeSession(DRAFT, ownerId, next);
+    setForm((prev) => ({ ...prev, [field]: value }));
     preview.reset();
   };
+  useEffect(() => writeSession(DRAFT, ownerId, form), [form, ownerId]);
 
   const validSpec = (): ExperimentSpec | null => {
     const built = buildSpec(form);
