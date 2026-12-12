@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useState, type ComponentProps } from 'react';
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   msAbstained,
@@ -41,16 +42,18 @@ const renderReport = (
   } = {},
 ) =>
   render(
-    <QueryClientProvider client={new QueryClient()}>
-      <Harness
-        run={run}
-        mode={props.mode}
-        history={props.history ?? []}
-        historical={props.historical ?? false}
-        exhausted={props.exhausted ?? false}
-        onCheckAgain={props.onCheckAgain ?? vi.fn()}
-      />
-    </QueryClientProvider>,
+    <MemoryRouter>
+      <QueryClientProvider client={new QueryClient()}>
+        <Harness
+          run={run}
+          mode={props.mode}
+          history={props.history ?? []}
+          historical={props.historical ?? false}
+          exhausted={props.exhausted ?? false}
+          onCheckAgain={props.onCheckAgain ?? vi.fn()}
+        />
+      </QueryClientProvider>
+    </MemoryRouter>,
   );
 
 const earlierMs: ResearchRun = {
@@ -61,6 +64,18 @@ const earlierMs: ResearchRun = {
 };
 
 describe('ResearchReport (mode D, stacked)', () => {
+  it('keeps a filter and a chart mode chosen before the page re-renders', async () => {
+    // Each writer once read the params of its last render, so the second click undid the first.
+    renderReport(msReviewRunV3);
+    const chart = await screen.findByRole('group', { name: 'Chart mode' });
+    act(() => {
+      fireEvent.click(screen.getByRole('button', { name: /^Cited/ }));
+      fireEvent.click(within(chart).getByRole('button', { name: 'Price' }));
+    });
+    expect(screen.getByRole('button', { name: /^Cited/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(chart).getByRole('button', { name: 'Price' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('stacks the panels in the mockup order under the header strip', () => {
     renderReport(msReviewRunV3);
     expect(screen.getByRole('heading', { level: 1, name: 'MS' })).toBeInTheDocument();

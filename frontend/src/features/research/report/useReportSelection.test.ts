@@ -1,5 +1,8 @@
+import { createElement, type ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
+import { MemoryRouter, useLocation, useNavigationType } from 'react-router-dom';
+import { msReviewRunV3 } from '../../../test/fixtures';
 import {
   initialSelection,
   reportSelectionReducer as reduce,
@@ -84,14 +87,88 @@ describe('resolveTab', () => {
   });
 });
 
+const NEWS_ID = 'finnhub-144155984';
+
+/** The hook inside a router at `url`, with the location it leaves behind. */
+function renderSelection(url = '/app/research/r1') {
+  const wrapper = ({ children }: { children: ReactNode }) =>
+    createElement(MemoryRouter, { initialEntries: ['/app/research', url], initialIndex: 1 }, children);
+  return renderHook(
+    () => ({ ...useReportSelection(msReviewRunV3), location: useLocation(), navType: useNavigationType() }),
+    { wrapper },
+  );
+}
+
 describe('useReportSelection', () => {
   it('keeps its action callbacks stable across state changes', () => {
-    const { result } = renderHook(() => useReportSelection());
+    const { result } = renderSelection();
     const before = result.current;
     act(() => before.setTab('sources'));
     expect(result.current.selection.tab).toBe('sources');
     for (const k of ['selectReason', 'selectEvidence', 'setFilter', 'setTab'] as const) {
       expect(result.current[k]).toBe(before[k]);
     }
+  });
+
+  it('starts from the defaults with no params', () => {
+    expect(renderSelection().result.current.selection).toEqual(initialSelection);
+  });
+
+  it('reads the selection from the url', () => {
+    const { result } = renderSelection(
+      `/app/research/r1?tab=sources&filter=cited&reason=ELEVATED_VOLATILITY&evidence=${NEWS_ID}`,
+    );
+    expect(result.current.selection).toEqual({
+      tab: 'sources',
+      filter: 'cited',
+      reason: 'ELEVATED_VOLATILITY',
+      evidence: NEWS_ID,
+    });
+  });
+
+  it('writes choices to the url without adding a Back step and omits defaults', () => {
+    const { result } = renderSelection('/app/research/r1?chart=price');
+    act(() => result.current.setTab('sources'));
+    act(() => result.current.setFilter('news'));
+    expect(result.current.navType).toBe('REPLACE');
+    expect(new URLSearchParams(result.current.location.search).toString()).toBe(
+      'chart=price&tab=sources&filter=news',
+    );
+    act(() => result.current.setTab('why'));
+    act(() => result.current.setFilter('all'));
+    expect(result.current.location.search).toBe('?chart=price');
+  });
+
+  it('applies the reducer rules through the url', () => {
+    const { result } = renderSelection('/app/research/r1?filter=filing');
+    act(() => result.current.selectEvidence(NEWS_ID, news));
+    expect(result.current.selection).toMatchObject({ evidence: NEWS_ID, tab: 'sources', filter: 'all' });
+    act(() => result.current.selectReason('ELEVATED_VOLATILITY'));
+    act(() => result.current.selectReason('ELEVATED_VOLATILITY'));
+    expect(result.current.selection.reason).toBeNull();
+    expect(result.current.location.search).toBe(`?tab=sources&evidence=${NEWS_ID}`);
+  });
+
+  it('keeps both of two choices made in one event', () => {
+    // QuadrantsLayout selects evidence and then restores its tab in the same click.
+    const { result } = renderSelection('/app/research/r1?tab=ai');
+    act(() => {
+      result.current.selectEvidence(NEWS_ID, news);
+      result.current.setTab('ai');
+    });
+    expect(result.current.selection).toMatchObject({ evidence: NEWS_ID, tab: 'ai' });
+  });
+
+  it.each([
+    ['an unknown filter', 'filter=bogus', { filter: 'all' }],
+    ['a reason filter for a reason the run lacks', 'filter=reason:NOPE', { filter: 'all' }],
+    ['a reason filter for a reason the run has', 'filter=reason:ELEVATED_VOLATILITY', { filter: 'reason:ELEVATED_VOLATILITY' }],
+    ['a source type filter', 'filter=insider_transaction', { filter: 'insider_transaction' }],
+    ['a reason the run lacks', 'reason=NOPE', { reason: null }],
+    ['evidence the run lacks', 'evidence=nope', { evidence: null }],
+    // An unknown tab is resolved against the layout's tabs (resolveTab), not here.
+    ['an unknown tab', 'tab=bogus', { tab: 'bogus' }],
+  ])('falls back on %s', (_name, query, expected) => {
+    expect(renderSelection(`/app/research/r1?${query}`).result.current.selection).toMatchObject(expected);
   });
 });

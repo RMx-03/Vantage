@@ -38,7 +38,7 @@ export default function ResearchReport({
   /** The header's mode buttons call this; the caller keeps the choice for the session. */
   onModeChange?: (mode: ReportMode) => void;
 }) {
-  const selection = useReportSelection();
+  const selection = useReportSelection(run);
   const [receiptOpen, setReceiptOpen] = useState(false);
   const fits = useFitsViewport();
   // The saved mode follows Settings live; a session choice lives above, as this remounts per run.

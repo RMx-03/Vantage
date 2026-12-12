@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
 import { renderWithRouter } from '../test/renderWithRouter';
 import { mockViewport } from '../test/mockViewport';
 import { msReviewRunV3 } from '../test/fixtures';
@@ -107,9 +108,11 @@ describe('UserSettingsPanel › Display (report-modes flag on)', () => {
 
     const report = () =>
       render(
-        <QueryClientProvider client={new QueryClient()}>
-          <ResearchReport run={msReviewRunV3} history={[]} historical={false} exhausted={false} onCheckAgain={vi.fn()} />
-        </QueryClientProvider>,
+        <MemoryRouter>
+          <QueryClientProvider client={new QueryClient()}>
+            <ResearchReport run={msReviewRunV3} history={[]} historical={false} exhausted={false} onCheckAgain={vi.fn()} />
+          </QueryClientProvider>
+        </MemoryRouter>,
       );
     const first = report();
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();

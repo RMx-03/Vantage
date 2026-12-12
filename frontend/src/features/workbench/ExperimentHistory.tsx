@@ -1,6 +1,6 @@
-import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useUpdateSearch } from '../../lib/searchParams';
 import { listExperiments } from '../../api/experiments';
 import { MicroLabel, Panel, PanelHeader, StatusChip } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
@@ -12,9 +12,19 @@ export default function ExperimentHistory() {
     queryKey: ['experiments', ownerId],
     queryFn: () => listExperiments(50),
   });
-  const [picked, setPicked] = useState<string[]>([]);
+  // Picks live in the url, so leaving for a result and coming back by Back keeps them.
+  const [params] = useSearchParams();
+  const picks = (p: URLSearchParams) => (p.get('pick') ?? '').split(',').filter(Boolean);
+  const picked = picks(params).filter((id) => data?.some((item) => item.id === id));
+  const updateSearch = useUpdateSearch();
+  // From the live URL, so a second quick click builds on the first.
   const toggle = (id: string) =>
-    setPicked((prev) => (prev.includes(id) ? prev.filter((p) => p !== id) : [...prev, id]));
+    updateSearch((p) => {
+      const now = picks(p);
+      const next = now.includes(id) ? now.filter((x) => x !== id) : [...now, id];
+      if (next.length) p.set('pick', next.join(','));
+      else p.delete('pick');
+    });
   const comparable = picked.length >= 2 && picked.length <= 4;
 
   return (
