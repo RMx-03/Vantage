@@ -24,6 +24,9 @@ interface Props {
   onSubmit: () => void;
   previewing: boolean;
   submitting: boolean;
+  /** Resets the form; offered only when it holds something. */
+  onClear: () => void;
+  canClear: boolean;
 }
 
 export default function ExperimentForm({
@@ -35,6 +38,8 @@ export default function ExperimentForm({
   onSubmit,
   previewing,
   submitting,
+  onClear,
+  canClear,
 }: Props) {
   const field = (name: FormField, label: string, hint?: string) => ({
     name,
@@ -51,6 +56,12 @@ export default function ExperimentForm({
   useEffect(() => {
     formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
   }, [errors]);
+
+  // The button disables itself; hand focus to the first field rather than lose it.
+  const clear = () => {
+    onClear();
+    formRef.current?.querySelector<HTMLElement>('input, textarea, select')?.focus();
+  };
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -149,6 +160,14 @@ export default function ExperimentForm({
             className={`${BUTTON} bg-primary text-on-primary hover:opacity-90`}
           >
             {submitting ? 'Starting…' : 'Run simulation'}
+          </button>
+          <button
+            type="button"
+            onClick={clear}
+            disabled={!canClear || submitting}
+            className={`${BUTTON} md:ml-auto text-outline hover:text-on-surface`}
+          >
+            Clear form
           </button>
         </div>
       </form>

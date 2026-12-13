@@ -55,11 +55,26 @@ function OwnerWorkbench({ ownerId }: { ownerId: string | null }) {
     },
   });
 
+  const [cleared, setCleared] = useState(false);
+  const pristine = (Object.keys(EMPTY_FORM) as FormField[]).every((k) => form[k] === EMPTY_FORM[k]);
+
   const change = (field: FormField, value: string) => {
     setForm((prev) => ({ ...prev, [field]: value }));
+    setCleared(false);
     preview.reset();
   };
-  useEffect(() => writeSession(DRAFT, ownerId, form), [form, ownerId]);
+  const clear = () => {
+    setForm(EMPTY_FORM);
+    setErrors({});
+    setCleared(true);
+    preview.reset();
+    start.reset();
+  };
+  // An empty form is no draft; only this owner's entry is removed.
+  useEffect(() => {
+    if (!pristine) writeSession(DRAFT, ownerId, form);
+    else if (readSession(DRAFT, ownerId) !== undefined) writeSession(DRAFT, ownerId, undefined);
+  }, [form, ownerId, pristine]);
 
   const validSpec = (): ExperimentSpec | null => {
     const built = buildSpec(form);
@@ -105,7 +120,12 @@ function OwnerWorkbench({ ownerId }: { ownerId: string | null }) {
         onSubmit={onSubmit}
         previewing={preview.isPending}
         submitting={start.isPending || start.isSuccess}
+        onClear={clear}
+        canClear={!pristine}
       />
+      <p role="status" className="sr-only">
+        {cleared ? 'Form cleared' : ''}
+      </p>
 
       {error && (
         <div role="alert" className="border border-error-container bg-error-container/30 p-4 text-error">

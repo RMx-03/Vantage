@@ -31,6 +31,15 @@ export default function ExperimentHistory() {
     <Panel className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <PanelHeader icon="history">Your experiments</PanelHeader>
+        {picked.length > 0 && (
+          <button
+            type="button"
+            onClick={() => updateSearch((p) => p.delete('pick'))}
+            className="ml-auto text-xs font-label uppercase tracking-widest text-outline hover:text-on-surface"
+          >
+            Clear picks
+          </button>
+        )}
         {comparable ? (
           <Link
             to={`/app/workbench/compare?ids=${picked.join(',')}`}
