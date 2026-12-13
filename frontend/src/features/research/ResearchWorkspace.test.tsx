@@ -1294,6 +1294,19 @@ describe('ResearchWorkspace New research', () => {
     expect(await screen.findByText(blank)).toBeInTheDocument();
   });
 
+  it('keeps a blank search opened from Terminal blank when Back returns to it after another run opened', async () => {
+    renderApp(`/app/research/${informationalRun.run_id}`);
+    await userEvent.click(await screen.findByRole('button', { name: 'New research' }));
+    expect(await screen.findByText(blank)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('link', { name: 'Workbench' }));
+    await userEvent.click(screen.getByRole('link', { name: 'Terminal' }));
+    expect(await screen.findByText(blank)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('link', { name: 'Other run' }));
+    expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByText(blank)).toBeInTheDocument();
+  });
+
   it('keeps the blank search blank when Forward returns to it', async () => {
     renderApp(`/app/research/${informationalRun.run_id}`);
     await userEvent.click(await screen.findByRole('button', { name: 'New research' }));

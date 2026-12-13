@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient, useInfiniteQuery } from '@tanstack/react-query';
-import { Navigate, useNavigate, useParams, useLocation } from 'react-router-dom';
+import { Navigate, useNavigate, useNavigationType, useParams, useLocation } from 'react-router-dom';
 import { createResearchRun, listResearchRuns, getResearchRun } from '../../api/researchRuns';
 import { useAuth } from '../../context/AuthContext';
 import type { ReportMode, ResearchRun } from '../../types/research';
@@ -58,12 +58,14 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
   // lacks: arriving there reopens the run this tab last showed (the Terminal link lands there).
   // Decided on arrival only, so a run that lands later never pulls the user off this page, and
   // rendered by this workspace, so a pending run and the session's choices survive the hop.
-  // A blank search opened by New research or Start fresh (focusSearch) stays blank, also when
-  // Back or Forward return to it after another run was opened.
+  // Back or Forward onto the bare route return to a page that was blank when left (a redirect
+  // would have replaced it), so they show it blank; only a fresh entry (key 'default') or a
+  // push redirects.
   const { pathname, search, state: navState, key: locationKey } = useLocation();
+  const returning = useNavigationType() === 'POP' && locationKey !== 'default';
   const blankRequested = (navState as { focusSearch?: boolean } | null)?.focusSearch === true;
   const arrivalTarget = () => {
-    if (blankRequested) return undefined;
+    if (returning) return undefined;
     const path = readSession<string>(LAST_PATH, ownerId);
     return path?.startsWith('/app/research/') ? path : undefined;
   };
