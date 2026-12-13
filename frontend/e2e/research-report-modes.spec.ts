@@ -674,6 +674,7 @@ test.describe('Sidebar shell (report-modes flag on)', () => {
     await expect(page).toHaveURL(/\/app\/research$/);
     await expect(blank).toBeVisible();
     await expect(page.getByLabel(/US equity symbol/i)).toBeFocused();
+    await expect(page.getByRole('group', { name: 'Start fresh' })).toHaveCount(0);
 
     // Collapsed to the rail: same controls, named, and the preference survives a reload.
     await sidebar.getByRole('button', { name: 'Collapse sidebar' }).click();
@@ -694,6 +695,17 @@ test.describe('Sidebar shell (report-modes flag on)', () => {
     await expect(page.getByLabel(/^Question/)).toHaveValue('Another draft');
     await page.keyboard.press('Control+b');
     await expect.poll(() => sidebar.evaluate((el) => el.getBoundingClientRect().width)).toBe(208);
+
+    // A short window with the confirmation open: the sidebar scrolls to Settings and Sign out.
+    await page.setViewportSize({ width: 1280, height: 380 });
+    await sidebar.getByRole('button', { name: 'Start fresh' }).click();
+    await expect(sidebar.getByRole('group', { name: 'Start fresh' })).toBeVisible();
+    // Scroll as a user can (the wheel), not programmatically, which also moves hidden overflow.
+    const settings = sidebar.getByRole('link', { name: 'Settings' });
+    await sidebar.getByRole('navigation', { name: 'Main' }).hover();
+    await page.mouse.wheel(0, 600);
+    await expect(settings).toBeInViewport({ ratio: 1 });
+    await expect(sidebar.getByRole('button', { name: 'Sign out' })).toBeInViewport();
   });
 
   test('390 × 844: no top bar or sidebar, the bottom bar shows, and signing out is in Settings', async ({ page }) => {

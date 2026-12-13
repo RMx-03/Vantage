@@ -108,7 +108,8 @@ export default function SideNav({ collapsed, onToggle }: { collapsed: boolean; o
         </button>
       </div>
 
-      <nav aria-label="Main" className="flex flex-col flex-1 min-h-0 gap-1 px-2">
+      {/* Scrolls on short windows when open; the rail is short and must not clip its popover. */}
+      <nav aria-label="Main" className={`flex flex-col flex-1 min-h-0 gap-1 px-2 ${collapsed ? '' : 'overflow-y-auto'}`}>
         {items
           .filter((item) => item !== settings)
           .map((item) => (

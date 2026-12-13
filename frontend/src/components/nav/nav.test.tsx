@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { renderWithRouter } from '../../test/renderWithRouter';
 import { EMPTY_FORM } from '../../features/workbench/specBuilder';
@@ -81,7 +81,9 @@ describe('SideNav', () => {
       render(
         <MemoryRouter initialEntries={['/app/research/r1']}>
           <SideNav collapsed={collapsed} onToggle={() => {}} />
+          <Link to="/app/workbench">Workbench page link</Link>
           <Routes>
+            <Route path="/app/workbench" element={<p>workbench page</p>} />
             <Route path="/app/research/r1" element={<p>run page</p>} />
             <Route path="/app/research" element={<ResearchProbe />} />
           </Routes>
@@ -112,6 +114,35 @@ describe('SideNav', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Discard draft and start fresh' }));
       expect(screen.getByText('research page, focus the search')).toBeInTheDocument();
       expect(readSession(WORKBENCH_DRAFT, 'owner-1')).toBeUndefined();
+      // The sidebar outlives the page: the confirmation closes once it has acted.
+      expect(screen.queryByRole('group', { name: 'Start fresh' })).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ['open sidebar', false],
+      ['rail', true],
+    ])('in the %s, the confirmation closes on its trigger, an outside click and a page change', async (_name, collapsed) => {
+      writeSession(WORKBENCH_DRAFT, 'owner-1', { ...EMPTY_FORM, question: 'Half' });
+      renderWithResearch(collapsed);
+      const group = () => screen.queryByRole('group', { name: 'Start fresh' });
+      const trigger = () => screen.getByRole('button', { name: 'Start fresh' });
+
+      await userEvent.click(trigger());
+      expect(group()).toBeInTheDocument();
+      if (collapsed) {
+        await userEvent.click(trigger());
+        expect(group()).not.toBeInTheDocument();
+        await userEvent.click(trigger());
+      }
+      await userEvent.click(screen.getByText('run page'));
+      expect(group()).not.toBeInTheDocument();
+
+      await userEvent.click(trigger());
+      screen.getByRole('link', { name: 'Workbench page link' }).focus();
+      await userEvent.keyboard('{Enter}');
+      expect(screen.getByText('workbench page')).toBeInTheDocument();
+      expect(group()).not.toBeInTheDocument();
+      expect(readSession(WORKBENCH_DRAFT, 'owner-1')).toBeDefined();
     });
   });
 

@@ -1287,6 +1287,18 @@ describe('ResearchWorkspace New research', () => {
     expect(screen.getByLabelText(/US equity symbol/i)).toHaveFocus();
   });
 
+  it('keeps a typed symbol when Back returns to a New research entry', async () => {
+    renderApp(`/app/research/${informationalRun.run_id}`);
+    await userEvent.click(await screen.findByRole('button', { name: 'New research' }));
+    expect(await screen.findByText(blank)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('link', { name: 'Other run' }));
+    expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText(/US equity symbol/i), 'AAPL');
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByText(blank)).toBeInTheDocument();
+    expect(screen.getByLabelText(/US equity symbol/i)).toHaveValue('AAPL');
+  });
+
   it('keeps the run one Back step away', async () => {
     renderApp(`/app/research/${informationalRun.run_id}`);
     await userEvent.click(await screen.findByRole('button', { name: 'New research' }));

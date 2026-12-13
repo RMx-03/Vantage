@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient, useInfiniteQuery } from '@tanstack/react-query';
-import { Navigate, useNavigate, useParams, useLocation } from 'react-router-dom';
+import { Navigate, useNavigate, useNavigationType, useParams, useLocation } from 'react-router-dom';
 import { createResearchRun, listResearchRuns, getResearchRun } from '../../api/researchRuns';
 import { useAuth } from '../../context/AuthContext';
 import type { ReportMode, ResearchRun } from '../../types/research';
@@ -92,6 +92,7 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
 
   const [prevPathname, setPrevPathname] = useState(pathname);
   const [prevLocationKey, setPrevLocationKey] = useState(locationKey);
+  const navigationType = useNavigationType();
 
   const {
     data: routeRun,
@@ -180,10 +181,11 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
     },
   });
 
-  // New research and Start fresh (research bar, sidebar or Settings) arrive with an empty search.
+  // New research and Start fresh (research bar, sidebar or Settings) arrive with an empty search;
+  // Back or Forward to that page keep whatever was typed since.
   if (prevLocationKey !== locationKey) {
     setPrevLocationKey(locationKey);
-    if (blankRequested) setSymbolInput('');
+    if (blankRequested && navigationType !== 'POP') setSymbolInput('');
   }
   if (prevPathname !== pathname) {
     setPrevPathname(pathname);

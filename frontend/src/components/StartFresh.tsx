@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { hasWorkbenchDraft } from '../features/workbench/draft';
 import { startFresh } from '../lib/tabState';
@@ -38,7 +38,24 @@ export default function StartFresh({ className, children, title, layout = 'inlin
   const navigate = useNavigate();
   const [confirming, setConfirming] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  const group = useRef<HTMLDivElement>(null);
   const returnFocus = useRef(false);
+  // The sidebar's copy outlives pages: a page change, or a press outside, closes the question.
+  const { key: locationKey } = useLocation();
+  const [prevLocationKey, setPrevLocationKey] = useState(locationKey);
+  if (prevLocationKey !== locationKey) {
+    setPrevLocationKey(locationKey);
+    setConfirming(false);
+  }
+  useEffect(() => {
+    if (!confirming) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (!group.current?.contains(target) && !trigger.current?.contains(target)) setConfirming(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [confirming]);
   // The confirmation that held focus is gone; return focus to the button that opened it.
   useEffect(() => {
     if (!confirming && returnFocus.current) {
@@ -48,6 +65,7 @@ export default function StartFresh({ className, children, title, layout = 'inlin
   }, [confirming]);
 
   const go = () => {
+    setConfirming(false);
     startFresh(ownerId);
     navigate('/app/research', { state: { focusSearch: true } });
   };
@@ -59,6 +77,7 @@ export default function StartFresh({ className, children, title, layout = 'inlin
   const confirmLayout = CONFIRM_LAYOUT[layout];
   const confirmation = (
     <div
+      ref={group}
       role="group"
       aria-label="Start fresh"
       className={confirmLayout.group}
@@ -93,7 +112,7 @@ export default function StartFresh({ className, children, title, layout = 'inlin
         aria-label={title}
         title={title}
         aria-expanded={confirming || undefined}
-        onClick={() => (hasWorkbenchDraft(ownerId) ? setConfirming(true) : go())}
+        onClick={() => (confirming ? setConfirming(false) : hasWorkbenchDraft(ownerId) ? setConfirming(true) : go())}
         className={className ?? `${BUTTON} border-outline-variant bg-surface-container-low text-on-surface hover:border-outline`}
       >
         {children ?? 'Start fresh'}
