@@ -6,7 +6,7 @@ const LABEL = 'font-label text-[10px] uppercase tracking-widest mt-1';
 
 export default function BottomNav() {
   return (
-    <nav className="lg:hidden w-full z-50 flex justify-around items-center h-16 bg-[#0e0e0e] border-t border-[#191a1a] shrink-0">
+    <nav className="lg:hidden w-full z-50 flex justify-around items-center h-16 bg-surface border-t border-outline-variant/30 shrink-0">
       {navItems().map((item) =>
         item.to ? (
           <NavLink
@@ -14,7 +14,7 @@ export default function BottomNav() {
             to={item.to}
             className={({ isActive }) =>
               `${BASE} ${
-                isActive ? 'text-[#c6c6c7] bg-[#191a1a]' : 'text-[#484848] hover:bg-[#131313]'
+                isActive ? 'text-on-surface bg-surface-container-high' : 'text-outline hover:bg-surface-container-low'
               }`
             }
           >

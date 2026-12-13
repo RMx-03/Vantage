@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient, useInfiniteQuery } from '@tanstack/react-query';
-import { Navigate, useNavigate, useParams, useLocation } from 'react-router-dom';
+import { Navigate, useNavigate, useNavigationType, useParams, useLocation } from 'react-router-dom';
 import { createResearchRun, listResearchRuns, getResearchRun } from '../../api/researchRuns';
 import { useAuth } from '../../context/AuthContext';
 import type { ReportMode, ResearchRun } from '../../types/research';
@@ -16,7 +16,8 @@ import { Drawer } from '../../components/ui';
 import { lazy, Suspense } from 'react';
 import { reportModesEnabled } from '../../lib/flags';
 import { isReportMode } from '../../lib/displayPreferences';
-import { BLANK_ENTRY_RUN, CREATED_RUNS, LAST_RESEARCH_PATH as LAST_PATH, SESSION_REPORT_MODE, forgetLastRun } from '../../lib/tabState';
+import { BLANK_ENTRY_RUN, CREATED_RUNS, LAST_RESEARCH_PATH as LAST_PATH, SESSION_REPORT_MODE } from '../../lib/tabState';
+import { useNewResearch } from './useNewResearch';
 import { readSession, useSessionValue, writeSession } from '../../lib/sessionState';
 import ReportLoadBoundary from './report/ReportLoadBoundary';
 
@@ -97,6 +98,8 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
   }, []);
 
   const [prevPathname, setPrevPathname] = useState(pathname);
+  const [prevLocationKey, setPrevLocationKey] = useState(locationKey);
+  const navigationType = useNavigationType();
 
   const {
     data: routeRun,
@@ -188,6 +191,12 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
     },
   });
 
+  // New research and Start fresh (research bar, sidebar or Settings) arrive with an empty search;
+  // Back or Forward to that page keep whatever was typed since.
+  if (prevLocationKey !== locationKey) {
+    setPrevLocationKey(locationKey);
+    if (blankRequested && navigationType !== 'POP') setSymbolInput('');
+  }
   if (prevPathname !== pathname) {
     setPrevPathname(pathname);
     setRedirectTo(runId ? undefined : arrivalTarget());
@@ -224,12 +233,7 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
   useEffect(() => {
     if (focusSearch) searchRef.current?.focus();
   }, [focusSearch, locationKey]);
-  // Forget the open run (so Terminal opens the blank search too) and push, so Back returns to it.
-  const startNewResearch = () => {
-    forgetLastRun(ownerId);
-    setSymbolInput('');
-    navigate('/app/research', { state: { focusSearch: true } });
-  };
+  const startNewResearch = useNewResearch();
 
   const handleSignOutAndAuth = async () => {
     await signOut();
@@ -322,7 +326,7 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
           <div className="flex flex-col gap-2">
             <h1 className="text-4xl font-extrabold tracking-tighter text-primary">Vantage.</h1>
             <p className="text-on-surface-variant font-label tracking-wide uppercase text-sm">
-              Agentic Quant Terminal
+              End-of-day equity research
             </p>
           </div>
 
@@ -331,7 +335,7 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
               <button
                 type="button"
                 onClick={startNewResearch}
-                className="px-4 py-2 text-xs font-label uppercase tracking-widest border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:border-outline transition-colors"
+                className="lg:hidden px-4 py-2 text-xs font-label uppercase tracking-widest border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:border-outline transition-colors"
               >
                 New research
               </button>

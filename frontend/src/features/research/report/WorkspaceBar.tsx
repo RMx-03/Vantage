@@ -65,7 +65,7 @@ export default function WorkspaceBar({
       <button
         type="button"
         onClick={onNewResearch}
-        className="px-3 h-9 text-[11px] font-label uppercase tracking-widest border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:border-outline transition-colors"
+        className="lg:hidden px-3 h-9 text-[11px] font-label uppercase tracking-widest border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:border-outline transition-colors"
       >
         New research
       </button>
