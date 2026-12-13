@@ -165,7 +165,7 @@ export default function ExperimentForm({
             type="button"
             onClick={clear}
             disabled={!canClear || submitting}
-            className={`${BUTTON} md:ml-auto text-outline hover:text-on-surface`}
+            className={`${BUTTON} md:ml-auto border border-transparent text-on-surface-variant hover:text-on-surface hover:border-outline-variant`}
           >
             Clear form
           </button>
