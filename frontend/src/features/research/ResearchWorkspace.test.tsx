@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -11,7 +11,7 @@ import { msReviewRunV3, msRunning, msftInformationalRunV3 } from '../../test/fix
 
 import { renderWithRouter } from '../../test/renderWithRouter';
 import { mockViewport } from '../../test/mockViewport';
-import { Link, Route, Routes, useNavigate } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { readSession, writeSession } from '../../lib/sessionState';
 
 const mockNavigate = vi.fn();
@@ -1215,6 +1215,14 @@ describe('ResearchWorkspace across in-app navigation', () => {
 });
 
 describe('ResearchWorkspace New research', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockSignedIn({ id: 'user-a', email: 'test@example.com', email_verified: true });
+    authMock.user = { id: 'user-a', email: 'test@example.com' };
+    authMock.useRealProvider = false;
+    vi.mocked(api.listResearchRuns).mockResolvedValue({ items: [], next_cursor: null });
+    vi.mocked(api.getResearchRun).mockResolvedValue(informationalRun);
+  });
   afterEach(() => vi.unstubAllEnvs());
 
   function renderApp(route: string) {
@@ -1267,6 +1275,27 @@ describe('ResearchWorkspace New research', () => {
     expect(await screen.findByText(blank)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
+  });
+
+  it('focuses the blank search when Start fresh opens it', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={[{ pathname: '/app/research', state: { focusSearch: true } }]}>
+          <Routes>
+            <Route path="/app/research" element={<ResearchWorkspace />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    expect(await screen.findByText(blank)).toBeInTheDocument();
+    expect(screen.getByLabelText(/US equity symbol/i)).toHaveFocus();
+  });
+
+  it('leaves focus alone on an ordinary visit to the blank search', async () => {
+    renderApp('/app/research');
+    expect(await screen.findByText(blank)).toBeInTheDocument();
+    expect(screen.getByLabelText(/US equity symbol/i)).not.toHaveFocus();
   });
 
   it('is not offered on the blank search', async () => {

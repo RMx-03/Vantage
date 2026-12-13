@@ -75,7 +75,7 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
 
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const { pathname, search } = useLocation();
+  const { pathname, search, state: navState, key: locationKey } = useLocation();
   const { signOut, sessionEpoch } = useAuth();
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -195,18 +195,17 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
     }
   };
 
-  // New research: forget the open run (so Terminal opens the blank search too), push so Back
-  // returns to the run, and focus the input once the blank search is on screen.
+  // New research and Start fresh arrive with focusSearch: focus the blank search once it shows.
   const searchRef = useRef<HTMLInputElement>(null);
-  const [focusSearch, setFocusSearch] = useState(0);
+  const focusSearch = !runId && (navState as { focusSearch?: boolean } | null)?.focusSearch === true;
   useEffect(() => {
-    if (focusSearch && !runId) searchRef.current?.focus();
-  }, [focusSearch, runId]);
+    if (focusSearch) searchRef.current?.focus();
+  }, [focusSearch, locationKey]);
+  // Forget the open run (so Terminal opens the blank search too) and push, so Back returns to it.
   const startNewResearch = () => {
     forgetLastRun(ownerId);
     setSymbolInput('');
-    setFocusSearch((n) => n + 1);
-    navigate('/app/research');
+    navigate('/app/research', { state: { focusSearch: true } });
   };
 
   const handleSignOutAndAuth = async () => {
