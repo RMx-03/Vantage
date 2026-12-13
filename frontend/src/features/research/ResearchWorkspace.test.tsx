@@ -825,7 +825,7 @@ describe('ResearchWorkspace report modes flag', () => {
     vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'false');
     openRun();
     expect(await screen.findByRole('heading', { name: 'Run details' })).toBeInTheDocument();
-    expect(screen.getByText('Agentic Quant Terminal')).toBeInTheDocument();
+    expect(screen.getByText('End-of-day equity research')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Receipt/ })).not.toBeInTheDocument();
   });
 
@@ -836,7 +836,7 @@ describe('ResearchWorkspace report modes flag', () => {
     expect(screen.getByRole('region', { name: 'Metrics' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Receipt/ })).toBeInTheDocument();
     expect(screen.getByLabelText('US equity symbol')).toBeInTheDocument();
-    expect(screen.queryByText('Agentic Quant Terminal')).not.toBeInTheDocument();
+    expect(screen.queryByText('End-of-day equity research')).not.toBeInTheDocument();
     // Run details moved into the Receipt drawer.
     expect(screen.queryByRole('heading', { name: 'Run details' })).not.toBeInTheDocument();
   });
@@ -844,7 +844,7 @@ describe('ResearchWorkspace report modes flag', () => {
   it('renders today’s hero while the flag is on and no run is open', () => {
     vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
     renderWorkspace();
-    expect(screen.getByText('Agentic Quant Terminal')).toBeInTheDocument();
+    expect(screen.getByText('End-of-day equity research')).toBeInTheDocument();
     expect(screen.getByText(/Enter a US equity symbol above/)).toBeInTheDocument();
   });
 
@@ -891,14 +891,14 @@ describe('ResearchWorkspace report modes flag', () => {
     const pending = deferred<typeof msReviewRunV3>();
     vi.mocked(api.getResearchRun).mockReturnValue(pending.promise);
     openRun();
-    expect(screen.queryByText('Agentic Quant Terminal')).not.toBeInTheDocument();
+    expect(screen.queryByText('End-of-day equity research')).not.toBeInTheDocument();
     expect(await screen.findByLabelText('US equity symbol')).toBeInTheDocument();
     expect(screen.getByText('Loading research run...')).toBeInTheDocument();
-    expect(screen.queryByText('Agentic Quant Terminal')).not.toBeInTheDocument();
+    expect(screen.queryByText('End-of-day equity research')).not.toBeInTheDocument();
 
     await act(async () => pending.resolve(msReviewRunV3));
     expect(await screen.findByRole('region', { name: 'Metrics' })).toBeInTheDocument();
-    expect(screen.queryByText('Agentic Quant Terminal')).not.toBeInTheDocument();
+    expect(screen.queryByText('End-of-day equity research')).not.toBeInTheDocument();
   });
 
   it('shows a load failure inside the flagged workspace and retries it', async () => {
@@ -908,7 +908,7 @@ describe('ResearchWorkspace report modes flag', () => {
     expect(await screen.findByText('Failed to load research run.')).toBeInTheDocument();
     expect(screen.getByText('connection reset')).toBeInTheDocument();
     expect(screen.getByLabelText('US equity symbol')).toBeInTheDocument();
-    expect(screen.queryByText('Agentic Quant Terminal')).not.toBeInTheDocument();
+    expect(screen.queryByText('End-of-day equity research')).not.toBeInTheDocument();
 
     vi.mocked(api.getResearchRun).mockResolvedValue(msReviewRunV3);
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
@@ -960,7 +960,7 @@ describe('ResearchWorkspace report modes flag', () => {
     renderWorkspace();
     await userEvent.type(screen.getByLabelText('US equity symbol'), 'MS{Enter}');
     await screen.findByRole('heading', { level: 1, name: 'MS' });
-    expect(screen.queryByText('Agentic Quant Terminal')).not.toBeInTheDocument();
+    expect(screen.queryByText('End-of-day equity research')).not.toBeInTheDocument();
     expect(screen.getByLabelText('US equity symbol')).toHaveFocus();
   });
 
@@ -1247,6 +1247,9 @@ describe('ResearchWorkspace New research', () => {
           <Link to="/app/research">Terminal</Link>
           <Link to="/app/workbench">Workbench</Link>
           <Link to="/app/research/other-run">Other run</Link>
+          <Link to="/app/research" state={{ focusSearch: true }}>
+            Sidebar New research
+          </Link>
           <HistoryButtons />
         </nav>
         <Routes>
@@ -1274,6 +1277,14 @@ describe('ResearchWorkspace New research', () => {
     await userEvent.click(screen.getByRole('link', { name: 'Workbench' }));
     await userEvent.click(screen.getByRole('link', { name: 'Terminal' }));
     expect(await screen.findByText(blank)).toBeInTheDocument();
+  });
+
+  it('empties a typed symbol when New research arrives from outside the workspace (the sidebar)', async () => {
+    renderApp('/app/research');
+    await userEvent.type(await screen.findByLabelText(/US equity symbol/i), 'AA');
+    await userEvent.click(screen.getByRole('link', { name: 'Sidebar New research' }));
+    expect(screen.getByLabelText(/US equity symbol/i)).toHaveValue('');
+    expect(screen.getByLabelText(/US equity symbol/i)).toHaveFocus();
   });
 
   it('keeps the run one Back step away', async () => {
