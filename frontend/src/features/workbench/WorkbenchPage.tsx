@@ -5,30 +5,13 @@ import { createExperiment, planExperiment } from '../../api/experiments';
 import { ApiError } from '../../api/researchRuns';
 import { useAuth } from '../../context/AuthContext';
 import { readSession, writeSession } from '../../lib/sessionState';
-import { SURVIVORSHIP_LABEL, TEMPLATE_LABELS, type ExperimentSpec } from '../../types/experiments';
+import { WORKBENCH_DRAFT as DRAFT } from '../../lib/tabState';
+import { SURVIVORSHIP_LABEL, type ExperimentSpec } from '../../types/experiments';
+import { isEmptyForm, readDraft } from './draft';
 import ExperimentForm from './ExperimentForm';
 import ExperimentHistory from './ExperimentHistory';
 import PlanPreview from './PlanPreview';
-import { EMPTY_FORM, buildSpec, type ExperimentForm as Form, type FormErrors, type FormField } from './specBuilder';
-
-const DRAFT = 'workbench-draft';
-
-/** Values a select can show; a draft from an older build may hold one it no longer has. */
-const CHOICES: Partial<Record<FormField, readonly string[]>> = {
-  template: Object.keys(TEMPLATE_LABELS),
-  lookback: ['126', '252'],
-};
-
-/** The tab's saved draft over the empty form, keeping only values the form can show. */
-function readDraft(ownerId: string | null): Form {
-  const saved = readSession<Record<string, unknown>>(DRAFT, ownerId) ?? {};
-  const form = { ...EMPTY_FORM };
-  for (const k of Object.keys(EMPTY_FORM) as FormField[]) {
-    const v = saved[k];
-    if (typeof v === 'string' && (CHOICES[k]?.includes(v) ?? true)) (form as Record<FormField, string>)[k] = v;
-  }
-  return form;
-}
+import { EMPTY_FORM, buildSpec, type FormErrors, type FormField } from './specBuilder';
 
 /** One page per owner, so an account change under an open page starts from that owner's draft. */
 export default function WorkbenchPage() {
@@ -55,11 +38,26 @@ function OwnerWorkbench({ ownerId }: { ownerId: string | null }) {
     },
   });
 
+  const [cleared, setCleared] = useState(false);
+  const pristine = isEmptyForm(form);
+
   const change = (field: FormField, value: string) => {
     setForm((prev) => ({ ...prev, [field]: value }));
+    setCleared(false);
     preview.reset();
   };
-  useEffect(() => writeSession(DRAFT, ownerId, form), [form, ownerId]);
+  const clear = () => {
+    setForm(EMPTY_FORM);
+    setErrors({});
+    setCleared(true);
+    preview.reset();
+    start.reset();
+  };
+  // An empty form is no draft; only this owner's entry is removed.
+  useEffect(() => {
+    if (!pristine) writeSession(DRAFT, ownerId, form);
+    else if (readSession(DRAFT, ownerId) !== undefined) writeSession(DRAFT, ownerId, undefined);
+  }, [form, ownerId, pristine]);
 
   const validSpec = (): ExperimentSpec | null => {
     const built = buildSpec(form);
@@ -105,7 +103,12 @@ function OwnerWorkbench({ ownerId }: { ownerId: string | null }) {
         onSubmit={onSubmit}
         previewing={preview.isPending}
         submitting={start.isPending || start.isSuccess}
+        onClear={clear}
+        canClear={!pristine || Object.keys(errors).length > 0 || Boolean(error)}
       />
+      <p role="status" className="sr-only">
+        {cleared ? 'Form cleared' : ''}
+      </p>
 
       {error && (
         <div role="alert" className="border border-error-container bg-error-container/30 p-4 text-error">

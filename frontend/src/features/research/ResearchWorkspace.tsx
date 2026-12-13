@@ -15,7 +15,8 @@ import { recentSymbols } from './runChrome';
 import { Drawer } from '../../components/ui';
 import { lazy, Suspense } from 'react';
 import { reportModesEnabled } from '../../lib/flags';
-import { isReportMode, SESSION_REPORT_MODE } from '../../lib/displayPreferences';
+import { isReportMode } from '../../lib/displayPreferences';
+import { CREATED_RUNS, LAST_RESEARCH_PATH as LAST_PATH, SESSION_REPORT_MODE, forgetLastRun } from '../../lib/tabState';
 import { readSession, useSessionValue, writeSession } from '../../lib/sessionState';
 import ReportLoadBoundary from './report/ReportLoadBoundary';
 
@@ -29,9 +30,6 @@ const loadingLine = (
 );
 
 const SYMBOL_PATTERN = /^[A-Z][A-Z0-9.]{0,9}$/;
-const LAST_PATH = 'last-research-path';
-// Runs created in this tab, newest first: "historical" means a run not created here.
-const CREATED_RUNS = 'created-runs';
 
 export default function ResearchWorkspace() {
   const { user } = useAuth();
@@ -60,7 +58,12 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
   // lacks: arriving there reopens the run this tab last showed (the Terminal link lands there).
   // Decided on arrival only, so a run that lands later never pulls the user off this page, and
   // rendered by this workspace, so a pending run and the session's choices survive the hop.
+  // A blank search opened by New research or Start fresh (focusSearch) stays blank, also when
+  // Back or Forward return to it after another run was opened.
+  const { pathname, search, state: navState, key: locationKey } = useLocation();
+  const blankRequested = (navState as { focusSearch?: boolean } | null)?.focusSearch === true;
   const arrivalTarget = () => {
+    if (blankRequested) return undefined;
     const path = readSession<string>(LAST_PATH, ownerId);
     return path?.startsWith('/app/research/') ? path : undefined;
   };
@@ -77,7 +80,6 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
 
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const { pathname, search } = useLocation();
   const { signOut, sessionEpoch } = useAuth();
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -197,6 +199,19 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
     }
   };
 
+  // New research and Start fresh arrive with focusSearch: focus the blank search once it shows.
+  const searchRef = useRef<HTMLInputElement>(null);
+  const focusSearch = !runId && blankRequested;
+  useEffect(() => {
+    if (focusSearch) searchRef.current?.focus();
+  }, [focusSearch, locationKey]);
+  // Forget the open run (so Terminal opens the blank search too) and push, so Back returns to it.
+  const startNewResearch = () => {
+    forgetLastRun(ownerId);
+    setSymbolInput('');
+    navigate('/app/research', { state: { focusSearch: true } });
+  };
+
   const handleSignOutAndAuth = async () => {
     await signOut();
     navigate('/auth');
@@ -221,6 +236,7 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
                 submitting: mutation.isPending,
                 valid: isValidSymbol,
                 onViewHistory: () => setShowHistory(!showHistory),
+                onNewResearch: startNewResearch,
                 autoFocus: heroShown,
               }}
               report={
@@ -291,13 +307,24 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setShowHistory(!showHistory)}
-            className="px-4 py-2 text-xs font-label uppercase tracking-widest border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:border-outline transition-colors flex items-center gap-2"
-          >
-            <span>{showHistory ? 'Hide History' : 'View History'}</span>
-          </button>
+          <div className="flex items-center gap-2">
+            {runId && (
+              <button
+                type="button"
+                onClick={startNewResearch}
+                className="px-4 py-2 text-xs font-label uppercase tracking-widest border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:border-outline transition-colors"
+              >
+                New research
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowHistory(!showHistory)}
+              className="px-4 py-2 text-xs font-label uppercase tracking-widest border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:border-outline transition-colors flex items-center gap-2"
+            >
+              <span>{showHistory ? 'Hide History' : 'View History'}</span>
+            </button>
+          </div>
         </div>
 
         <SymbolSearchForm
@@ -308,6 +335,7 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
           onPickRecent={setSymbolInput}
           submitting={mutation.isPending}
           valid={isValidSymbol}
+          inputRef={searchRef}
         />
       </section>
 

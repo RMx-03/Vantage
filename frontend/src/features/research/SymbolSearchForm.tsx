@@ -1,4 +1,4 @@
-import type { FormEvent } from 'react';
+import type { FormEvent, Ref } from 'react';
 import { MicroLabel } from '../../components/ui';
 
 interface SymbolSearchFormProps {
@@ -9,6 +9,8 @@ interface SymbolSearchFormProps {
   onPickRecent: (sym: string) => void;
   submitting: boolean;
   valid: boolean;
+  /** Lets the workspace focus the input when a new research starts. */
+  inputRef?: Ref<HTMLInputElement>;
 }
 
 export default function SymbolSearchForm({
@@ -19,6 +21,7 @@ export default function SymbolSearchForm({
   onPickRecent,
   submitting,
   valid,
+  inputRef,
 }: SymbolSearchFormProps) {
   return (
     <>
@@ -33,6 +36,7 @@ export default function SymbolSearchForm({
           <div className="flex-1 bg-surface-container-low border border-outline-variant focus-within:border-primary transition-colors">
             <input
               id="symbol-input"
+              ref={inputRef}
               type="text"
               value={value}
               onChange={(e) => onChange(e.target.value)}

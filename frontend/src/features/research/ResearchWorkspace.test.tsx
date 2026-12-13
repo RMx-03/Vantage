@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -11,7 +11,7 @@ import { msReviewRunV3, msRunning, msftInformationalRunV3 } from '../../test/fix
 
 import { renderWithRouter } from '../../test/renderWithRouter';
 import { mockViewport } from '../../test/mockViewport';
-import { Link, Route, Routes, useNavigate } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { readSession, writeSession } from '../../lib/sessionState';
 
 const mockNavigate = vi.fn();
@@ -1213,3 +1213,122 @@ describe('ResearchWorkspace across in-app navigation', () => {
     expect(api.getResearchRun).not.toHaveBeenCalled();
   });
 });
+
+describe('ResearchWorkspace New research', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockSignedIn({ id: 'user-a', email: 'test@example.com', email_verified: true });
+    authMock.user = { id: 'user-a', email: 'test@example.com' };
+    authMock.useRealProvider = false;
+    vi.mocked(api.listResearchRuns).mockResolvedValue({ items: [], next_cursor: null });
+    // Each run under its own id, so the workspace records each one it opens.
+    vi.mocked(api.getResearchRun).mockImplementation(async (id: string) => ({ ...informationalRun, run_id: id }));
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  function renderApp(route: string) {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    function HistoryButtons() {
+      const navigate = useNavigate();
+      return (
+        <>
+          <button type="button" onClick={() => navigate(-1)}>
+            Back
+          </button>
+          <button type="button" onClick={() => navigate(1)}>
+            Forward
+          </button>
+        </>
+      );
+    }
+    return renderWithRouter(
+      <QueryClientProvider client={queryClient}>
+        <nav>
+          <Link to="/app/research">Terminal</Link>
+          <Link to="/app/workbench">Workbench</Link>
+          <Link to="/app/research/other-run">Other run</Link>
+          <HistoryButtons />
+        </nav>
+        <Routes>
+          <Route path="/app/research" element={<ResearchWorkspace />} />
+          <Route path="/app/research/:runId" element={<ResearchWorkspace />} />
+          <Route path="/app/workbench" element={<p>Workbench page</p>} />
+        </Routes>
+      </QueryClientProvider>,
+      { route }
+    );
+  }
+  const blank = /Enter a US equity symbol above/i;
+
+  it.each([
+    ['legacy', 'false'],
+    ['flagged', 'true'],
+  ])('opens a blank, focused search from a run on the %s report, and Terminal stays there', async (_name, flag) => {
+    vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', flag);
+    renderApp(`/app/research/${informationalRun.run_id}`);
+    await userEvent.click(await screen.findByRole('button', { name: 'New research' }));
+    expect(await screen.findByText(blank)).toBeInTheDocument();
+    expect(screen.getByLabelText(/US equity symbol/i)).toHaveFocus();
+    expect(screen.getByLabelText(/US equity symbol/i)).toHaveValue('');
+
+    await userEvent.click(screen.getByRole('link', { name: 'Workbench' }));
+    await userEvent.click(screen.getByRole('link', { name: 'Terminal' }));
+    expect(await screen.findByText(blank)).toBeInTheDocument();
+  });
+
+  it('keeps the run one Back step away', async () => {
+    renderApp(`/app/research/${informationalRun.run_id}`);
+    await userEvent.click(await screen.findByRole('button', { name: 'New research' }));
+    expect(await screen.findByText(blank)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
+  });
+
+  it('keeps the blank search blank when Back returns to it after another run opened', async () => {
+    renderApp(`/app/research/${informationalRun.run_id}`);
+    await userEvent.click(await screen.findByRole('button', { name: 'New research' }));
+    expect(await screen.findByText(blank)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('link', { name: 'Other run' }));
+    expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByText(blank)).toBeInTheDocument();
+  });
+
+  it('keeps the blank search blank when Forward returns to it', async () => {
+    renderApp(`/app/research/${informationalRun.run_id}`);
+    await userEvent.click(await screen.findByRole('button', { name: 'New research' }));
+    expect(await screen.findByText(blank)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Forward' }));
+    expect(await screen.findByText(blank)).toBeInTheDocument();
+  });
+
+  it('focuses the blank search when Start fresh opens it', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={[{ pathname: '/app/research', state: { focusSearch: true } }]}>
+          <Routes>
+            <Route path="/app/research" element={<ResearchWorkspace />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    expect(await screen.findByText(blank)).toBeInTheDocument();
+    expect(screen.getByLabelText(/US equity symbol/i)).toHaveFocus();
+  });
+
+  it('leaves focus alone on an ordinary visit to the blank search', async () => {
+    renderApp('/app/research');
+    expect(await screen.findByText(blank)).toBeInTheDocument();
+    expect(screen.getByLabelText(/US equity symbol/i)).not.toHaveFocus();
+  });
+
+  it('is not offered on the blank search', async () => {
+    renderApp('/app/research');
+    expect(await screen.findByText(blank)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'New research' })).toBeNull();
+  });
+});
+

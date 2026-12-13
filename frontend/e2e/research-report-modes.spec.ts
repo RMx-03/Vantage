@@ -603,3 +603,47 @@ test.describe('Research report, in-app navigation (report-modes flag on)', () =>
     await expectSameView();
   });
 });
+
+test.describe('Starting fresh (report-modes flag on)', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test('New research and Start fresh open a blank search and forget the tab', async ({ page }) => {
+    await installFinishedRuns(page);
+    await page.route('**/api/v1/experiments**', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+    );
+    const blank = page.getByText(/Enter a US equity symbol above/i);
+    const symbol = page.getByLabel(/US equity symbol/i);
+    const runUrl = new RegExp(`/app/research/${msReviewRunV3.run_id}`);
+
+    await page.goto(`/app/research/${msReviewRunV3.run_id}`);
+    await expect(page.getByRole('heading', { level: 1, name: 'MS', exact: true })).toBeVisible({ timeout: 15_000 });
+
+    // New research: a blank, focused search that Terminal keeps; Back returns to the run.
+    await page.getByRole('button', { name: 'New research' }).click();
+    await expect(blank).toBeVisible();
+    await expect(symbol).toBeFocused();
+    await page.getByRole('link', { name: 'Terminal', exact: true }).click();
+    await expect(blank).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(runUrl);
+    await expect(page.getByRole('heading', { level: 1, name: 'MS', exact: true })).toBeVisible();
+
+    // A Workbench draft makes Start fresh ask first.
+    await page.getByRole('link', { name: 'Workbench', exact: true }).click();
+    await page.getByLabel(/^Question/).fill('Half a question');
+    await page.getByRole('link', { name: 'Settings', exact: true }).click();
+    await page.getByRole('button', { name: 'Start fresh' }).click();
+    await expect(page.getByText('Your Workbench draft will be discarded.')).toBeVisible();
+    await page.getByRole('button', { name: 'Discard draft and start fresh' }).click();
+    await expect(page).toHaveURL(/\/app\/research$/);
+    await expect(blank).toBeVisible();
+    await expect(symbol).toBeFocused();
+
+    // Nothing is remembered: Terminal stays blank and the Workbench form is empty.
+    await page.getByRole('link', { name: 'Workbench', exact: true }).click();
+    await expect(page.getByLabel(/^Question/)).toHaveValue('');
+    await page.getByRole('link', { name: 'Terminal', exact: true }).click();
+    await expect(blank).toBeVisible();
+  });
+});

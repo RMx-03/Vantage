@@ -297,3 +297,47 @@ describe('WorkbenchPage draft', () => {
     expect(screen.getByLabelText(/^Symbols/)).toHaveValue('');
   });
 });
+
+describe('WorkbenchPage clearing', () => {
+  it('clears the form and its draft, announces it and returns focus to the first field', async () => {
+    renderPage();
+    const user = userEvent.setup();
+    const clear = screen.getByRole('button', { name: 'Clear form' });
+    expect(clear).toBeDisabled();
+    await user.type(screen.getByLabelText(/^Question/), 'Half a question');
+    await user.click(screen.getByRole('button', { name: /Preview/ }));
+    expect(screen.getByLabelText(/^Symbols/)).toHaveAttribute('aria-invalid', 'true');
+
+    await user.click(clear);
+    expect(screen.getByLabelText(/^Question/)).toHaveValue('');
+    expect(screen.getByLabelText(/^Symbols/)).not.toHaveAttribute('aria-invalid');
+    expect(screen.getByRole('status')).toHaveTextContent('Form cleared');
+    expect(screen.getByLabelText(/^Question/)).toHaveFocus();
+    expect(readSession('workbench-draft', 'owner-1')).toBeUndefined();
+    expect(clear).toBeDisabled();
+  });
+
+  it('can clear the errors of an empty form', async () => {
+    renderPage();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: /Preview/ }));
+    expect(screen.getByLabelText(/^Question/)).toHaveAttribute('aria-invalid', 'true');
+    await user.click(screen.getByRole('button', { name: 'Clear form' }));
+    expect(screen.getByLabelText(/^Question/)).not.toHaveAttribute('aria-invalid');
+    expect(screen.getByRole('button', { name: 'Clear form' })).toBeDisabled();
+  });
+
+  it('clears the picks from the url', async () => {
+    vi.spyOn(api, 'listExperiments').mockResolvedValue([
+      summary,
+      { ...summary, id: 'exp-b', question: 'Second question' },
+    ]);
+    renderPage('/app/workbench?pick=exp-old,exp-b');
+    expect(await screen.findByRole('checkbox', { name: /Earlier question/ })).toBeChecked();
+    await userEvent.click(screen.getByRole('button', { name: 'Clear picks' }));
+    expect(screen.getByRole('checkbox', { name: /Earlier question/ })).not.toBeChecked();
+    expect(location.search).toBe('');
+    expect(location.navType).toBe('REPLACE');
+    expect(screen.queryByRole('button', { name: 'Clear picks' })).toBeNull();
+  });
+});

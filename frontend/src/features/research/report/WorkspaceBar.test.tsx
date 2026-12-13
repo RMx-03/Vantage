@@ -7,10 +7,12 @@ import WorkspaceBar from './WorkspaceBar';
 function Harness({
   onSubmit = vi.fn(),
   onViewHistory = vi.fn(),
+  onNewResearch = vi.fn(),
   submitting = false,
 }: {
   onSubmit?: () => void;
   onViewHistory?: () => void;
+  onNewResearch?: () => void;
   submitting?: boolean;
 }) {
   const [value, setValue] = useState('');
@@ -27,11 +29,21 @@ function Harness({
       submitting={submitting}
       valid={/^[A-Z][A-Z0-9.]{0,9}$/.test(value.trim().toUpperCase())}
       onViewHistory={onViewHistory}
+      onNewResearch={onNewResearch}
     />
   );
 }
 
 describe('WorkspaceBar', () => {
+  it('offers New research beside View History, outside the form submit', async () => {
+    const onNewResearch = vi.fn();
+    const onSubmit = vi.fn();
+    render(<Harness onNewResearch={onNewResearch} onSubmit={onSubmit} />);
+    await userEvent.click(screen.getByRole('button', { name: 'New research' }));
+    expect(onNewResearch).toHaveBeenCalledTimes(1);
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
   it('labels the input exactly as the hero does', () => {
     render(<Harness />);
     expect(screen.getByLabelText('US equity symbol')).toBeInTheDocument();

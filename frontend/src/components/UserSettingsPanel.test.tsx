@@ -29,6 +29,13 @@ describe('UserSettingsPanel', () => {
     expect(screen.getByText('operator@example.com')).toBeVisible();
   });
 
+  it('offers Start fresh for this tab on the profile tab', () => {
+    renderPanel('/app/settings/profile');
+    expect(screen.getByRole('heading', { name: 'This tab' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Start fresh' })).toBeVisible();
+    expect(screen.getByText(/Your research history is kept/)).toBeVisible();
+  });
+
   it('shows the run log at /app/settings/runs', () => {
     renderPanel('/app/settings/runs');
     expect(screen.getByText('history stub')).toBeVisible();

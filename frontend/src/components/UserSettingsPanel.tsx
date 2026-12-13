@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import ResearchHistory from '../features/research/ResearchHistory';
 import { reportModesEnabled } from '../lib/flags';
 import DisplaySettings from './DisplaySettings';
+import StartFresh from './StartFresh';
 
 const isTest = import.meta.env?.MODE === 'test';
 
@@ -100,6 +101,19 @@ export default function UserSettingsPanel() {
                       {user?.id || 'Unidentified'}
                     </div>
                   </div>
+                </div>
+
+                <div className="pt-6 border-t border-outline-variant/30 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                  <div>
+                    <h3 className="font-label text-xs uppercase tracking-wider text-on-surface font-semibold">
+                      This tab
+                    </h3>
+                    <p className="font-body text-xs text-outline max-w-md">
+                      Forget the open run, its report view and mode, and the Workbench draft in this
+                      browser tab. Your research history is kept.
+                    </p>
+                  </div>
+                  <StartFresh />
                 </div>
 
                 {/* Session Security Action Block */}
