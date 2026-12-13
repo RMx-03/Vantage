@@ -7,7 +7,6 @@ import {
   SESSION_REPORT_MODE,
   WORKBENCH_DRAFT,
   forgetLastRun,
-  hasWorkbenchDraft,
   startFresh,
 } from './tabState';
 
@@ -44,14 +43,5 @@ describe('tabState', () => {
     forgetLastRun(ME);
     expect(readSession(LAST_RESEARCH_PATH, 'owner-2')).toBe('/app/research/r1?tab=sources');
     expect(readSession(WORKBENCH_DRAFT, 'owner-2')).toBeDefined();
-  });
-
-  it('counts a draft only when it differs from the empty form', () => {
-    expect(hasWorkbenchDraft(ME)).toBe(false);
-    writeSession(WORKBENCH_DRAFT, ME, { ...EMPTY_FORM });
-    expect(hasWorkbenchDraft(ME)).toBe(false);
-    writeSession(WORKBENCH_DRAFT, ME, { ...EMPTY_FORM, symbols: 'AAPL' });
-    expect(hasWorkbenchDraft(ME)).toBe(true);
-    expect(hasWorkbenchDraft('owner-2')).toBe(false);
   });
 });

@@ -1,4 +1,3 @@
-import { EMPTY_FORM } from '../features/workbench/specBuilder';
 import { readSession, writeSession } from './sessionState';
 
 /**
@@ -15,12 +14,6 @@ export const WORKBENCH_DRAFT = 'workbench-draft';
 /** Forget the open run, so /app/research shows the blank search. */
 export function forgetLastRun(ownerId: string | null): void {
   if (readSession(LAST_RESEARCH_PATH, ownerId) !== undefined) writeSession(LAST_RESEARCH_PATH, ownerId, undefined);
-}
-
-/** Whether forgetting the draft would discard input the user typed. */
-export function hasWorkbenchDraft(ownerId: string | null): boolean {
-  const draft = readSession<Record<string, unknown>>(WORKBENCH_DRAFT, ownerId);
-  return Boolean(draft) && Object.entries(EMPTY_FORM).some(([k, v]) => (draft![k] ?? v) !== v);
 }
 
 /**

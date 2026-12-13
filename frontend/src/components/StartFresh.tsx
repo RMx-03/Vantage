@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { hasWorkbenchDraft, startFresh } from '../lib/tabState';
+import { hasWorkbenchDraft } from '../features/workbench/draft';
+import { startFresh } from '../lib/tabState';
 
 const BUTTON =
   'py-2.5 px-6 font-label text-xs tracking-widest uppercase border transition-colors shrink-0';

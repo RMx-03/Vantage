@@ -6,29 +6,12 @@ import { ApiError } from '../../api/researchRuns';
 import { useAuth } from '../../context/AuthContext';
 import { readSession, writeSession } from '../../lib/sessionState';
 import { WORKBENCH_DRAFT as DRAFT } from '../../lib/tabState';
-import { SURVIVORSHIP_LABEL, TEMPLATE_LABELS, type ExperimentSpec } from '../../types/experiments';
+import { SURVIVORSHIP_LABEL, type ExperimentSpec } from '../../types/experiments';
+import { isEmptyForm, readDraft } from './draft';
 import ExperimentForm from './ExperimentForm';
 import ExperimentHistory from './ExperimentHistory';
 import PlanPreview from './PlanPreview';
-import { EMPTY_FORM, buildSpec, type ExperimentForm as Form, type FormErrors, type FormField } from './specBuilder';
-
-
-/** Values a select can show; a draft from an older build may hold one it no longer has. */
-const CHOICES: Partial<Record<FormField, readonly string[]>> = {
-  template: Object.keys(TEMPLATE_LABELS),
-  lookback: ['126', '252'],
-};
-
-/** The tab's saved draft over the empty form, keeping only values the form can show. */
-function readDraft(ownerId: string | null): Form {
-  const saved = readSession<Record<string, unknown>>(DRAFT, ownerId) ?? {};
-  const form = { ...EMPTY_FORM };
-  for (const k of Object.keys(EMPTY_FORM) as FormField[]) {
-    const v = saved[k];
-    if (typeof v === 'string' && (CHOICES[k]?.includes(v) ?? true)) (form as Record<FormField, string>)[k] = v;
-  }
-  return form;
-}
+import { EMPTY_FORM, buildSpec, type FormErrors, type FormField } from './specBuilder';
 
 /** One page per owner, so an account change under an open page starts from that owner's draft. */
 export default function WorkbenchPage() {
@@ -56,7 +39,7 @@ function OwnerWorkbench({ ownerId }: { ownerId: string | null }) {
   });
 
   const [cleared, setCleared] = useState(false);
-  const pristine = (Object.keys(EMPTY_FORM) as FormField[]).every((k) => form[k] === EMPTY_FORM[k]);
+  const pristine = isEmptyForm(form);
 
   const change = (field: FormField, value: string) => {
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -121,7 +104,7 @@ function OwnerWorkbench({ ownerId }: { ownerId: string | null }) {
         previewing={preview.isPending}
         submitting={start.isPending || start.isSuccess}
         onClear={clear}
-        canClear={!pristine}
+        canClear={!pristine || Object.keys(errors).length > 0 || Boolean(error)}
       />
       <p role="status" className="sr-only">
         {cleared ? 'Form cleared' : ''}

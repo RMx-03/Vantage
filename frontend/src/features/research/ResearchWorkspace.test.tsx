@@ -1221,18 +1221,24 @@ describe('ResearchWorkspace New research', () => {
     authMock.user = { id: 'user-a', email: 'test@example.com' };
     authMock.useRealProvider = false;
     vi.mocked(api.listResearchRuns).mockResolvedValue({ items: [], next_cursor: null });
-    vi.mocked(api.getResearchRun).mockResolvedValue(informationalRun);
+    // Each run under its own id, so the workspace records each one it opens.
+    vi.mocked(api.getResearchRun).mockImplementation(async (id: string) => ({ ...informationalRun, run_id: id }));
   });
   afterEach(() => vi.unstubAllEnvs());
 
   function renderApp(route: string) {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    function BackButton() {
+    function HistoryButtons() {
       const navigate = useNavigate();
       return (
-        <button type="button" onClick={() => navigate(-1)}>
-          Back
-        </button>
+        <>
+          <button type="button" onClick={() => navigate(-1)}>
+            Back
+          </button>
+          <button type="button" onClick={() => navigate(1)}>
+            Forward
+          </button>
+        </>
       );
     }
     return renderWithRouter(
@@ -1240,7 +1246,8 @@ describe('ResearchWorkspace New research', () => {
         <nav>
           <Link to="/app/research">Terminal</Link>
           <Link to="/app/workbench">Workbench</Link>
-          <BackButton />
+          <Link to="/app/research/other-run">Other run</Link>
+          <HistoryButtons />
         </nav>
         <Routes>
           <Route path="/app/research" element={<ResearchWorkspace />} />
@@ -1275,6 +1282,26 @@ describe('ResearchWorkspace New research', () => {
     expect(await screen.findByText(blank)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
+  });
+
+  it('keeps the blank search blank when Back returns to it after another run opened', async () => {
+    renderApp(`/app/research/${informationalRun.run_id}`);
+    await userEvent.click(await screen.findByRole('button', { name: 'New research' }));
+    expect(await screen.findByText(blank)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('link', { name: 'Other run' }));
+    expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByText(blank)).toBeInTheDocument();
+  });
+
+  it('keeps the blank search blank when Forward returns to it', async () => {
+    renderApp(`/app/research/${informationalRun.run_id}`);
+    await userEvent.click(await screen.findByRole('button', { name: 'New research' }));
+    expect(await screen.findByText(blank)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Forward' }));
+    expect(await screen.findByText(blank)).toBeInTheDocument();
   });
 
   it('focuses the blank search when Start fresh opens it', async () => {

@@ -317,6 +317,16 @@ describe('WorkbenchPage clearing', () => {
     expect(clear).toBeDisabled();
   });
 
+  it('can clear the errors of an empty form', async () => {
+    renderPage();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: /Preview/ }));
+    expect(screen.getByLabelText(/^Question/)).toHaveAttribute('aria-invalid', 'true');
+    await user.click(screen.getByRole('button', { name: 'Clear form' }));
+    expect(screen.getByLabelText(/^Question/)).not.toHaveAttribute('aria-invalid');
+    expect(screen.getByRole('button', { name: 'Clear form' })).toBeDisabled();
+  });
+
   it('clears the picks from the url', async () => {
     vi.spyOn(api, 'listExperiments').mockResolvedValue([
       summary,

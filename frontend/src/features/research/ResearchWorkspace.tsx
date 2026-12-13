@@ -58,7 +58,12 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
   // lacks: arriving there reopens the run this tab last showed (the Terminal link lands there).
   // Decided on arrival only, so a run that lands later never pulls the user off this page, and
   // rendered by this workspace, so a pending run and the session's choices survive the hop.
+  // A blank search opened by New research or Start fresh (focusSearch) stays blank, also when
+  // Back or Forward return to it after another run was opened.
+  const { pathname, search, state: navState, key: locationKey } = useLocation();
+  const blankRequested = (navState as { focusSearch?: boolean } | null)?.focusSearch === true;
   const arrivalTarget = () => {
+    if (blankRequested) return undefined;
     const path = readSession<string>(LAST_PATH, ownerId);
     return path?.startsWith('/app/research/') ? path : undefined;
   };
@@ -75,7 +80,6 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
 
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const { pathname, search, state: navState, key: locationKey } = useLocation();
   const { signOut, sessionEpoch } = useAuth();
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -197,7 +201,7 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
 
   // New research and Start fresh arrive with focusSearch: focus the blank search once it shows.
   const searchRef = useRef<HTMLInputElement>(null);
-  const focusSearch = !runId && (navState as { focusSearch?: boolean } | null)?.focusSearch === true;
+  const focusSearch = !runId && blankRequested;
   useEffect(() => {
     if (focusSearch) searchRef.current?.focus();
   }, [focusSearch, locationKey]);
