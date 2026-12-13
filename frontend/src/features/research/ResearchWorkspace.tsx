@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient, useInfiniteQuery } from '@tanstack/react-query';
-import { Navigate, useNavigate, useNavigationType, useParams, useLocation } from 'react-router-dom';
+import { Navigate, useNavigate, useParams, useLocation } from 'react-router-dom';
 import { createResearchRun, listResearchRuns, getResearchRun } from '../../api/researchRuns';
 import { useAuth } from '../../context/AuthContext';
 import type { ReportMode, ResearchRun } from '../../types/research';
@@ -16,7 +16,7 @@ import { Drawer } from '../../components/ui';
 import { lazy, Suspense } from 'react';
 import { reportModesEnabled } from '../../lib/flags';
 import { isReportMode } from '../../lib/displayPreferences';
-import { CREATED_RUNS, LAST_RESEARCH_PATH as LAST_PATH, SESSION_REPORT_MODE, forgetLastRun } from '../../lib/tabState';
+import { BLANK_ENTRY_RUN, CREATED_RUNS, LAST_RESEARCH_PATH as LAST_PATH, SESSION_REPORT_MODE, forgetLastRun } from '../../lib/tabState';
 import { readSession, useSessionValue, writeSession } from '../../lib/sessionState';
 import ReportLoadBoundary from './report/ReportLoadBoundary';
 
@@ -58,14 +58,17 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
   // lacks: arriving there reopens the run this tab last showed (the Terminal link lands there).
   // Decided on arrival only, so a run that lands later never pulls the user off this page, and
   // rendered by this workspace, so a pending run and the session's choices survive the hop.
-  // Back or Forward onto the bare route return to a page that was blank when left (a redirect
-  // would have replaced it), so they show it blank; only a fresh entry (key 'default') or a
-  // push redirects.
+  // A bare page shown blank marks its own history entry (state.blank), so Back, Forward and
+  // reload show it blank again, unless a run started there landed after the user left: Back
+  // then opens that run. Unmarked arrivals (the Terminal link, a new tab) redirect.
   const { pathname, search, state: navState, key: locationKey } = useLocation();
-  const returning = useNavigationType() === 'POP' && locationKey !== 'default';
-  const blankRequested = (navState as { focusSearch?: boolean } | null)?.focusSearch === true;
+  const entryState = navState as { focusSearch?: boolean; blank?: boolean } | null;
+  const blankRequested = entryState?.focusSearch === true;
   const arrivalTarget = () => {
-    if (returning) return undefined;
+    if (entryState?.blank) {
+      const started = readSession<{ key: string; path: string }>(BLANK_ENTRY_RUN, ownerId);
+      return started?.key === locationKey ? started.path : undefined;
+    }
     const path = readSession<string>(LAST_PATH, ownerId);
     return path?.startsWith('/app/research/') ? path : undefined;
   };
@@ -84,6 +87,8 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
   const navigate = useNavigate();
   const { signOut, sessionEpoch } = useAuth();
   const mountedRef = useRef(true);
+  // The marked blank entry a run was started from, if any (see arrivalTarget).
+  const runOrigin = useRef<{ blankKey?: string }>({});
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -174,9 +179,12 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
       queryClient.setQueryData(['research-run', ownerId, data.run_id], data);
       queryClient.invalidateQueries({ queryKey: ['research-runs', ownerId] });
       writeSession(LAST_PATH, ownerId, `/app/research/${data.run_id}`);
-      // From a run, push so Back returns to it. From the bare route, replace: that route
-      // redirects to the last run, so leaving it in history would make Back bounce.
+      // From a run, push so Back returns to it. From the bare route, replace: the run takes the
+      // place of the search it was started from.
       if (mountedRef.current) navigate(`/app/research/${data.run_id}`, { replace: !runId });
+      else if (runOrigin.current.blankKey) {
+        writeSession(BLANK_ENTRY_RUN, ownerId, { key: runOrigin.current.blankKey, path: `/app/research/${data.run_id}` });
+      }
     },
   });
 
@@ -189,15 +197,24 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
     }
   }
 
+  const shownBlank = !runId && !redirectTo && !entryState?.blank;
+  useEffect(() => {
+    if (shownBlank) navigate(`${pathname}${search}`, { replace: true, state: { ...entryState, blank: true } });
+  }, [shownBlank, navigate, pathname, search, entryState]);
+  const startRun = (symbol: string) => {
+    runOrigin.current = { blankKey: !runId && entryState?.blank ? locationKey : undefined };
+    mutation.mutate(symbol);
+  };
+
   const handleSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!isValidSymbol || mutation.isPending) return;
-    mutation.mutate(normalizedSymbol);
+    startRun(normalizedSymbol);
   };
 
   const handleRetry = () => {
     if (mutation.variables) {
-      mutation.mutate(mutation.variables);
+      startRun(mutation.variables);
     }
   };
 
