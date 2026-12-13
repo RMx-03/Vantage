@@ -105,6 +105,8 @@ test.describe('Research workbench journey (route-mocked, keyboard only, 360 px)'
   test.use({ viewport: { width: 360, height: 800 } });
 
   test('preview, run, reopen, replay, compare and export', async ({ page }) => {
+    // A long journey: 18–20 s alone, past the 30 s default with parallel workers locally.
+    test.slow();
     await mockAuth(page);
     await mockExperiments(page);
 

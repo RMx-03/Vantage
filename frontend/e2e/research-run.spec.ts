@@ -74,6 +74,8 @@ async function installAuthAndApiMocks(page: Page, postHeaders: string[] = []) {
 
 test.describe('Research Run Browser Journey (first-party auth and API route-mocked)', () => {
   test('creates, inspects, and reopens transparent research runs', async ({ page }) => {
+    // A long journey: 18–20 s alone, past the 30 s default with parallel workers locally.
+    test.slow();
     const postHeaders: string[] = [];
     await installAuthAndApiMocks(page, postHeaders);
 

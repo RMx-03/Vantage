@@ -1317,6 +1317,43 @@ describe('ResearchWorkspace New research', () => {
     expect(await screen.findByText(blank)).toBeInTheDocument();
   });
 
+  it('keeps a blank search opened from Terminal blank when Back returns to it after another run opened', async () => {
+    renderApp(`/app/research/${informationalRun.run_id}`);
+    await userEvent.click(await screen.findByRole('button', { name: 'New research' }));
+    expect(await screen.findByText(blank)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('link', { name: 'Workbench' }));
+    await userEvent.click(screen.getByRole('link', { name: 'Terminal' }));
+    expect(await screen.findByText(blank)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('link', { name: 'Other run' }));
+    expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByText(blank)).toBeInTheDocument();
+  });
+
+  it('keeps the first entry of the tab blank when Back returns to it after a run opened', async () => {
+    renderApp('/app/research');
+    expect(await screen.findByText(blank)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('link', { name: 'Other run' }));
+    expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByText(blank)).toBeInTheDocument();
+  });
+
+  it('opens a run started on the blank search when Back returns there after leaving before it was created', async () => {
+    const pendingRun = deferred<typeof informationalRun>();
+    vi.mocked(api.createResearchRun).mockReturnValueOnce(pendingRun.promise);
+    renderApp('/app/workbench');
+    await userEvent.click(screen.getByRole('link', { name: 'Terminal' }));
+    await userEvent.type(await screen.findByLabelText(/US equity symbol/i), 'AAPL');
+    await userEvent.click(screen.getByRole('button', { name: /Run research/i }));
+    await userEvent.click(screen.getByRole('link', { name: 'Workbench' }));
+    expect(screen.getByText('Workbench page')).toBeInTheDocument();
+    await act(async () => pendingRun.resolve({ ...informationalRun, run_id: 'created-run' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
+    expect(api.getResearchRun).toHaveBeenLastCalledWith('created-run');
+  });
+
   it('keeps the blank search blank when Forward returns to it', async () => {
     renderApp(`/app/research/${informationalRun.run_id}`);
     await userEvent.click(await screen.findByRole('button', { name: 'New research' }));
