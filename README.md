@@ -8,6 +8,14 @@ Enter a ticker and Vantage builds an end-of-day research record for that company
 
 > Vantage is a research tool. It does not give investment advice, recommend trades, or place orders.
 
+## Product walkthrough
+
+Watch a 55-second walkthrough of the deployed terminal. Run AAPL research, inspect the metrics, cited sources, and run receipt, then reopen the saved report from history.
+
+https://github.com/user-attachments/assets/58b1c5b8-efd9-405f-9968-cdc0aefde4a6
+
+[Download the MP4](docs/media/vantage-product-walkthrough.mp4?raw=true)
+
 ## Why it exists
 
 Most AI stock tools give a confident answer with no way to check it. You can't tell which prices it used, whether the news was a week old, or whether the model simply made a number up.
