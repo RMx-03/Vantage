@@ -14,7 +14,7 @@ Watch a 55-second walkthrough of the deployed terminal. Run AAPL research, inspe
 
 https://github.com/user-attachments/assets/58b1c5b8-efd9-405f-9968-cdc0aefde4a6
 
-[Open the MP4 directly](https://github.com/user-attachments/assets/58b1c5b8-efd9-405f-9968-cdc0aefde4a6)
+[Download the MP4](docs/media/vantage-product-walkthrough.mp4?raw=true)
 
 ## Why it exists
 
