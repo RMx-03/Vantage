@@ -336,6 +336,28 @@ def test_racing_starts_for_one_owner_leave_one_running(make_user, monkeypatch) -
     assert ExperimentRepository().count_owned(owner) == 1
 
 
+def test_a_replay_whose_original_is_deleted_as_it_starts_is_not_found(
+    make_user, monkeypatch
+) -> None:
+    owner, executor = make_user("svc-replay-deleted"), RunExecutor(1)
+    service = _service(FakeHistory())
+    original = service.start(owner, _spec(), executor)
+    _finish(executor)
+    read = service.repo.get_inputs_owned
+
+    def read_then_delete(user_id, public_id):  # noqa: ANN001, ANN202
+        blob = read(user_id, public_id)
+        service.delete(user_id, public_id)
+        return blob
+
+    monkeypatch.setattr(service.repo, "get_inputs_owned", read_then_delete)
+    with pytest.raises(VantageError) as err:
+        service.replay(owner, original.id, executor)
+    assert err.value.code == "NOT_FOUND"
+    assert executor.in_flight_count == 0
+    assert service.repo.count_owned(owner) == 0
+
+
 def test_replaying_a_mismatched_replay_reproduces_it(make_user, monkeypatch) -> None:
     import app.services.experiments as module
     from app.backtest import with_hash

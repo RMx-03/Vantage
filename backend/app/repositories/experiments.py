@@ -20,10 +20,15 @@ from app.domain.research import ResearchStatus, WorkflowStatus
 
 _RUNNING = WorkflowStatus.RUNNING.value
 _ONE_RUNNING = "ux_experiments_one_running_per_owner"
+_REPLAY_OF = "experiments_replay_of_fkey"
 
 
 class ExperimentInFlight(Exception):
     """The owner already has a running experiment (enforced by a unique index)."""
+
+
+class ReplayOriginalDeleted(Exception):
+    """The replayed experiment was deleted before its replay was saved."""
 
 
 # Advisory-lock namespace for one owner's shared frozen inputs.
@@ -83,6 +88,8 @@ class ExperimentRepository:
             constraint = getattr(getattr(exc.orig, "diag", None), "constraint_name", "")
             if constraint == _ONE_RUNNING:
                 raise ExperimentInFlight from None
+            if constraint == _REPLAY_OF:
+                raise ReplayOriginalDeleted from None
             raise
 
     def _insert_running(
