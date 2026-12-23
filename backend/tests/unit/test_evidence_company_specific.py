@@ -129,9 +129,29 @@ def test_ticker_match_is_case_sensitive_whole_word() -> None:
     assert not check("XAAPL fund")
 
 
-def test_summary_can_carry_the_match() -> None:
-    item = _item("a", "Quarterly update", tagged=["AAPL"], summary="apple inc news")
-    assert is_company_specific(item, symbol="AAPL", company_name="Apple Inc.")
+def test_a_mention_only_in_the_summary_is_not_company_specific() -> None:
+    item = _item(
+        "a",
+        "Anthropic Just Hit an $81 Billion Run Rate",
+        tagged=["MSFT"],
+        summary="He keeps buying while Microsoft (MSFT) fails to tempt him.",
+    )
+    assert not is_company_specific(item, symbol="MSFT", company_name="MICROSOFT CORP")
+
+
+def test_a_short_company_name_in_the_headline_needs_the_summary_to_confirm_it() -> None:
+    def check(title: str, summary: str | None, symbol: str, name: str) -> bool:
+        item = _item("a", title, tagged=[symbol], summary=summary)
+        return is_company_specific(item, symbol=symbol, company_name=name)
+
+    meta = ("META", "Meta Platforms, Inc.")
+    assert check("Meta cuts spending", "Meta Platforms said on Monday", *meta)
+    assert check("Amazon hires", "Amazon (NASDAQ:AMZN) said", "AMZN", "AMAZON COM INC")
+    assert check("JPMorgan beats", "JPMorgan Chase said", "JPM", "JPMORGAN CHASE & CO")
+    assert not check("Meta cuts spending", None, *meta)
+    assert not check("Chip stocks rise", "Meta Platforms also rose", *meta)
+    # Too short to tell a company from an ordinary word.
+    assert not check("US stocks rise", "US Bancorp rose", "USB", "US BANCORP")
 
 
 def test_one_character_ticker_matches_only_by_name() -> None:
