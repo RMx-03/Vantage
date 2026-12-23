@@ -259,10 +259,23 @@ def _mentions_ticker(text: str, symbol: str) -> bool:
     )
 
 
+def _mentions_name(text: str, name: str) -> bool:
+    return _whole(re.escape(name), re.IGNORECASE).search(text) is not None
+
+
+def _names_company(text: str, symbol: str, search_name: str | None) -> bool:
+    return _mentions_ticker(text, symbol) or (
+        search_name is not None and _mentions_name(text, search_name)
+    )
+
+
 def is_company_specific(
     item: NewsItem, *, symbol: str, company_name: str | None
 ) -> bool:
-    """Whether an evidence item is about the company itself, decided in code."""
+    """Whether an evidence item is about the company itself, decided in code.
+
+    News must name the company in its headline: summaries mention others in passing.
+    """
     if item.source_type in ("filing", "insider_transaction"):
         return True
     if item.details is None:
@@ -273,13 +286,16 @@ def is_company_specific(
         or _share_class(symbol) not in tagged
     ):
         return False
-    text = f"{item.title}\n{item.summary or ''}"
-    if _mentions_ticker(text, symbol):
-        return True
     search_name = company_search_name(company_name)
+    if _names_company(item.title, symbol, search_name):
+        return True
+    # Headlines shorten the legal name ("Meta" for "Meta Platforms"), so its first word
+    # counts when the summary confirms which company it is.
+    short_name = search_name.split()[0] if search_name else ""
     return (
-        search_name is not None
-        and _whole(re.escape(search_name), re.IGNORECASE).search(text) is not None
+        len(short_name) >= _MIN_NAME_LENGTH
+        and _mentions_name(item.title, short_name)
+        and _names_company(item.summary or "", symbol, search_name)
     )
 
 
