@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '../context/AuthContext';
 import ResearchHistory from '../features/research/ResearchHistory';
 import { reportModesEnabled } from '../lib/flags';
+import ChangePassword from './ChangePassword';
 import DisplaySettings from './DisplaySettings';
 import StartFresh from './StartFresh';
 
@@ -114,6 +115,18 @@ export default function UserSettingsPanel() {
                     </p>
                   </div>
                   <StartFresh />
+                </div>
+
+                <div className="pt-6 border-t border-outline-variant/30 space-y-4">
+                  <div>
+                    <h3 className="font-label text-xs uppercase tracking-wider text-on-surface font-semibold">
+                      Password
+                    </h3>
+                    <p className="font-body text-xs text-outline max-w-md">
+                      Changing it signs you out on every device, including this one.
+                    </p>
+                  </div>
+                  <ChangePassword />
                 </div>
 
                 {/* Session Security Action Block */}

@@ -187,3 +187,21 @@ export function resetPassword(token: string, password: string): Promise<void> {
   }).then(() => undefined);
 }
 
+/** Every session ends on success, this one included, so the caller must sign out. */
+export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
+  const send = () =>
+    authRequest('/change-password', {
+      method: 'POST',
+      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+      body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+    });
+  try {
+    await send();
+  } catch (error) {
+    // A wrong current password is a 401 too. Retrying it would use up a second rate-limited attempt.
+    const expired = error instanceof AuthApiError && error.code === 'AUTH_TOKEN_EXPIRED';
+    if (!expired || !(await refresh())) throw error;
+    await send();
+  }
+}
+
