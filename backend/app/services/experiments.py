@@ -41,7 +41,11 @@ from app.providers.registry import (
     history_first_session,
     history_provider,
 )
-from app.repositories.experiments import ExperimentInFlight, ExperimentRepository
+from app.repositories.experiments import (
+    ExperimentInFlight,
+    ExperimentRepository,
+    ReplayOriginalDeleted,
+)
 from app.services.run_executor import RunExecutor
 from app.services.sessions import latest_completed_xnys_session
 from app.telemetry.tracing import get_tracer
@@ -235,6 +239,9 @@ class ExperimentService:
         except ExperimentInFlight:
             slot.release()
             raise _in_flight() from None
+        except ReplayOriginalDeleted:
+            slot.release()
+            raise _not_found() from None
         except BaseException:
             slot.release()
             raise
