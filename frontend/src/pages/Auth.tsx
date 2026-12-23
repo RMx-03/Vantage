@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { forgotPassword, resendVerification } from '../lib/authClient';
 
@@ -9,13 +9,14 @@ type Mode = 'login' | 'register';
 
 export default function Auth() {
   const navigate = useNavigate();
+  const { state } = useLocation() as { state: { info?: string } | null };
   const { signIn, signUp } = useAuth();
   const prefersReducedMotion = useReducedMotion();
   const [mode, setMode] = useState<Mode>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [info, setInfo] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(state?.info ?? null);
   const [loading, setLoading] = useState(false);
   const [justRegistered, setJustRegistered] = useState(false);
 

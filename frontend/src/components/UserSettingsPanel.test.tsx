@@ -36,6 +36,12 @@ describe('UserSettingsPanel', () => {
     expect(screen.getByText(/Your research history is kept/)).toBeVisible();
   });
 
+  it('offers a password change on the profile tab', () => {
+    renderPanel('/app/settings/profile');
+    expect(screen.getByRole('heading', { name: 'Password' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Change password' })).toBeVisible();
+  });
+
   it('shows the run log at /app/settings/runs', () => {
     renderPanel('/app/settings/runs');
     expect(screen.getByText('history stub')).toBeVisible();

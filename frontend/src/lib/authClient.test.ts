@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  changePassword,
   getAccessToken,
   login,
   logout,
@@ -114,5 +115,29 @@ describe('logout', () => {
     setAccessToken('tok', 900);
     await logout();
     expect(getAccessToken()).toBeNull();
+  });
+});
+
+describe('changePassword', () => {
+  const refused = (code: string) =>
+    okJson({ detail: { code, message: 'no', retryable: false } }, 401);
+
+  it('sends a wrong current password once, so it uses one attempt', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(refused('AUTH_INVALID'));
+    setAccessToken('tok', 900);
+    await expect(changePassword('wrong', 'next')).rejects.toMatchObject({ code: 'AUTH_INVALID' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('refreshes an expired access token and tries again with the new one', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(refused('AUTH_TOKEN_EXPIRED'))
+      .mockResolvedValueOnce(okJson({ access_token: 'new', token_type: 'bearer', expires_in: 900 }))
+      .mockResolvedValueOnce(okJson({ message: 'ok' }));
+    setAccessToken('old', 900);
+    await changePassword('current', 'next');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls[2][1]?.headers).toMatchObject({ Authorization: 'Bearer new' });
   });
 });
