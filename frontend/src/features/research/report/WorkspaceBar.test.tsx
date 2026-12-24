@@ -8,12 +8,10 @@ import WorkspaceBar from './WorkspaceBar';
 function Harness({
   onSubmit = vi.fn(),
   onViewHistory = vi.fn(),
-  onSymbols,
   submitting = false,
 }: {
   onSubmit?: () => void;
   onViewHistory?: () => void;
-  onSymbols?: () => void;
   submitting?: boolean;
 }) {
   const [value, setValue] = useState('');
@@ -31,27 +29,12 @@ function Harness({
         submitting={submitting}
         valid={/^[A-Z][A-Z0-9.]{0,9}$/.test(value.trim().toUpperCase())}
         onViewHistory={onViewHistory}
-        onSymbols={onSymbols}
       />
     </MemoryRouter>
   );
 }
 
 describe('WorkspaceBar', () => {
-  it('offers the way back to the symbols only away from home, outside the form submit', async () => {
-    const onSymbols = vi.fn();
-    const onSubmit = vi.fn();
-    const { unmount } = render(<Harness />);
-    expect(screen.queryByRole('link', { name: 'Symbols' })).toBeNull();
-    unmount();
-    render(<Harness onSymbols={onSymbols} onSubmit={onSubmit} />);
-    const link = screen.getByRole('link', { name: 'Symbols' });
-    expect(link).toHaveAttribute('href', '/app/research');
-    await userEvent.click(link);
-    expect(onSymbols).toHaveBeenCalledTimes(1);
-    expect(onSubmit).not.toHaveBeenCalled();
-  });
-
   it('labels the input', () => {
     render(<Harness />);
     expect(screen.getByLabelText('US equity symbol')).toBeInTheDocument();

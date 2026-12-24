@@ -11,6 +11,7 @@ import ResetPassword from './pages/ResetPassword';
 import ResearchWorkspace from './features/research/ResearchWorkspace';
 import UserSettingsPanel from './components/UserSettingsPanel';
 import WorkbenchPage from './features/workbench/WorkbenchPage';
+import NewExperimentPage from './features/workbench/NewExperimentPage';
 import ComparePage from './features/workbench/ComparePage';
 import ExperimentResult from './features/workbench/ExperimentResult';
 import { workbenchEnabled } from './lib/flags';
@@ -40,6 +41,7 @@ export default function App() {
               {workbenchEnabled() && (
                 <>
                   <Route path="workbench" element={<WorkbenchPage />} />
+                  <Route path="workbench/new" element={<NewExperimentPage />} />
                   <Route path="workbench/compare" element={<ComparePage />} />
                   <Route path="workbench/:experimentId" element={<ExperimentResult />} />
                 </>

@@ -1,5 +1,4 @@
 import { useId, type ComponentProps } from 'react';
-import { Link } from 'react-router-dom';
 import { MicroLabel } from '../../../components/ui';
 import type SymbolSearchForm from '../SymbolSearchForm';
 
@@ -17,15 +16,12 @@ export default function WorkspaceBar({
   valid,
   inputRef,
   onViewHistory,
-  onSymbols,
 }: ComponentProps<typeof SymbolSearchForm> & {
   onViewHistory: () => void;
-  /** Set away from home: shows the way back to the symbols, and runs when it is taken. */
-  onSymbols?: () => void;
 }) {
   const inputId = useId();
   return (
-    <form data-workspace-bar onSubmit={onSubmit} className="flex flex-wrap items-center gap-x-3 gap-y-2 shrink-0">
+    <form onSubmit={onSubmit} className="flex flex-wrap items-center gap-x-3 gap-y-2 shrink-0">
       <label htmlFor={inputId} className="text-[10px] font-label text-outline uppercase tracking-widest">
         US equity symbol
       </label>
@@ -62,25 +58,13 @@ export default function WorkspaceBar({
           ))}
         </>
       )}
-      <div className="lg:ml-auto flex items-center gap-3">
-        {/* On the right, so the search box stays where it is when this appears. */}
-        {onSymbols && (
-          <Link
-            to="/app/research"
-            onClick={onSymbols}
-            className="inline-flex items-center px-3 h-9 text-[11px] font-label uppercase tracking-widest border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:border-outline transition-colors"
-          >
-            <span aria-hidden="true">←&nbsp;</span>Symbols
-          </Link>
-        )}
-        <button
-          type="button"
-          onClick={onViewHistory}
-          className="px-3 h-9 text-[11px] font-label uppercase tracking-widest border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:border-outline transition-colors"
-        >
-          View History
-        </button>
-      </div>
+      <button
+        type="button"
+        onClick={onViewHistory}
+        className="lg:ml-auto px-3 h-9 text-[11px] font-label uppercase tracking-widest border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:border-outline transition-colors"
+      >
+        View History
+      </button>
     </form>
   );
 }

@@ -159,7 +159,7 @@ describe('ExperimentResult', () => {
   it('goes back to the Workbench with the picks it was opened under', async () => {
     renderResult(succeeded, { pick: 'exp-1,exp-2' });
     await screen.findByRole('button', { name: /Replay/ });
-    expect(screen.getByRole('link', { name: '← Workbench' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Workbench' })).toHaveAttribute(
       'href',
       '/app/workbench?pick=exp-1,exp-2'
     );

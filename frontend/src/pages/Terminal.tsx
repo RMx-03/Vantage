@@ -86,8 +86,8 @@ export default function Terminal() {
           className="flex-1 overflow-y-auto [scrollbar-gutter:stable] w-full has-[[data-report-fit]]:flex has-[[data-report-fit]]:flex-col has-[[data-home-fit]]:flex has-[[data-home-fit]]:flex-col"
         >
           <VerificationBanner />
-          {/* One padding wherever the research bar shows, so it never moves when a report opens. */}
-          <div className="py-6 md:py-8 has-[[data-workspace-bar]]:py-4 has-[[data-report-fit]]:flex-1 has-[[data-report-fit]]:min-h-0 has-[[data-home-fit]]:flex-1 has-[[data-home-fit]]:min-h-[36rem]">
+          {/* One padding for every page, so the path at its top never moves. */}
+          <div className="py-4 has-[[data-report-fit]]:flex-1 has-[[data-report-fit]]:min-h-0 has-[[data-home-fit]]:flex-1 has-[[data-home-fit]]:min-h-[36rem]">
             <Outlet />
           </div>
         </main>

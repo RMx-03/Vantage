@@ -140,7 +140,7 @@ test.describe('Research Run Browser Journey (first-party auth and API route-mock
     const openUrl = page.url();
     await page.getByRole('link', { name: 'Settings', exact: true }).click();
     await expect(page).toHaveURL(/\/app\/settings\//);
-    await page.getByRole('link', { name: 'Terminal', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Research' }).click();
     await expect(page).toHaveURL(openUrl);
     await expect(page.getByText(/Original as of/i)).toBeVisible();
 

@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { formatUtcDate } from './dateFormatters';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -883,7 +884,22 @@ describe('ResearchWorkspace report modes flag', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'MSFT' })).toBeInTheDocument();
     expect(document.body).not.toHaveFocus();
     await userEvent.tab();
+    expect(screen.getByRole('link', { name: 'Research' })).toHaveFocus();
+    await userEvent.tab();
     expect(screen.getByLabelText('US equity symbol')).toHaveFocus();
+  });
+
+  it('shows where the user is, and the path leads back to the symbols with the keyboard on the page', async () => {
+    vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
+    openRun();
+    const path = screen.getByRole('navigation', { name: 'Breadcrumb' });
+    expect(within(path).getByText('Run')).toHaveAttribute('aria-current', 'page');
+    expect(await within(path).findByText(`MS · ${formatUtcDate(msReviewRunV3.as_of!)}`)).toBeInTheDocument();
+    await userEvent.click(within(path).getByRole('link', { name: 'Research' }));
+    expect(await screen.findByRole('heading', { name: 'Your symbols' })).toBeInTheDocument();
+    expect(within(path).queryByRole('link')).toBeNull();
+    expect(within(path).getByText('Research')).toHaveAttribute('aria-current', 'page');
+    expect(document.body).not.toHaveFocus();
   });
 
   it('fills and focuses the search from an example symbol, without starting a run', async () => {
@@ -1093,13 +1109,13 @@ describe('ResearchWorkspace across in-app navigation', () => {
     );
   }
 
-  // The sidebar's Terminal link targets /app/research; the open run must survive a trip away.
+  // The sidebar's Research link targets /app/research; the open run must survive a trip away.
   function renderApp(route: string) {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const view = renderWithRouter(
       <QueryClientProvider client={queryClient}>
         <nav>
-          <Link to="/app/research">Terminal</Link>
+          <Link to="/app/research">Sidebar Research</Link>
           <Link to="/app/workbench">Workbench</Link>
           <BackButton />
         </nav>
@@ -1121,15 +1137,15 @@ describe('ResearchWorkspace across in-app navigation', () => {
     await userEvent.click(screen.getByRole('link', { name: 'Workbench' }));
     expect(await screen.findByText('Workbench page')).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('link', { name: 'Terminal' }));
+    await userEvent.click(screen.getByRole('link', { name: 'Sidebar Research' }));
     expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
     expect(screen.queryByText(/Enter a US equity symbol above/i)).not.toBeInTheDocument();
   });
 
-  it('leaves the open run for home when Terminal is clicked, one Back step away', async () => {
+  it('leaves the open run for home when Research is clicked, one Back step away', async () => {
     renderApp(`/app/research/${informationalRun.run_id}`);
     expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('link', { name: 'Terminal' }));
+    await userEvent.click(screen.getByRole('link', { name: 'Sidebar Research' }));
     expect(await screen.findByText(/Enter a US equity symbol above/i)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
@@ -1153,7 +1169,7 @@ describe('ResearchWorkspace across in-app navigation', () => {
     expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('link', { name: 'Workbench' }));
-    await userEvent.click(screen.getByRole('link', { name: 'Terminal' }));
+    await userEvent.click(screen.getByRole('link', { name: 'Sidebar Research' }));
     expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
     expect(screen.queryByText('Historical run result')).not.toBeInTheDocument();
   });
@@ -1192,8 +1208,8 @@ describe('ResearchWorkspace across in-app navigation', () => {
     );
     expect(queryClient.getQueryState(['research-runs', 'user-a'])?.isInvalidated).toBe(true);
 
-    // Terminal returns to the page that was left, home, and does not jump to the run.
-    await userEvent.click(screen.getByRole('link', { name: 'Terminal' }));
+    // Research returns to the page that was left, home, and does not jump to the run.
+    await userEvent.click(screen.getByRole('link', { name: 'Sidebar Research' }));
     expect(await screen.findByText(/Enter a US equity symbol above/i)).toBeInTheDocument();
   });
 
@@ -1206,7 +1222,7 @@ describe('ResearchWorkspace across in-app navigation', () => {
     // History is fresh (fetched under 30 s ago), so only the finished run can refresh it.
     vi.mocked(api.getResearchRun).mockResolvedValue(msReviewRunV3);
     const before = vi.mocked(api.listResearchRuns).mock.calls.length;
-    await userEvent.click(screen.getByRole('link', { name: 'Terminal' }));
+    await userEvent.click(screen.getByRole('link', { name: 'Sidebar Research' }));
     await waitFor(() =>
       expect(vi.mocked(api.listResearchRuns).mock.calls.length).toBeGreaterThan(before)
     );
@@ -1223,7 +1239,7 @@ describe('ResearchWorkspace across in-app navigation', () => {
 
     await userEvent.type(screen.getByLabelText(/US equity symbol/i), 'MSFT');
     await userEvent.click(screen.getByRole('button', { name: /Run research/i }));
-    await userEvent.click(screen.getByRole('link', { name: 'Terminal' }));
+    await userEvent.click(screen.getByRole('link', { name: 'Sidebar Research' }));
     expect(screen.getByText(/Running research analysis for MSFT/)).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Your symbols' })).toBeInTheDocument();
 
@@ -1244,7 +1260,7 @@ describe('ResearchWorkspace across in-app navigation', () => {
     expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText(/US equity symbol/i), 'MSFT');
     await userEvent.click(screen.getByRole('button', { name: /Run research/i }));
-    await userEvent.click(screen.getByRole('link', { name: 'Terminal' }));
+    await userEvent.click(screen.getByRole('link', { name: 'Sidebar Research' }));
 
     vi.mocked(api.getResearchRun).mockResolvedValue(informationalRunV3);
     await act(async () => created.resolve(informationalRunV3));
@@ -1266,7 +1282,7 @@ describe('ResearchWorkspace across in-app navigation', () => {
     await userEvent.type(screen.getByLabelText(/US equity symbol/i), 'AAPL');
     await userEvent.click(screen.getByRole('button', { name: /Run research/i }));
     await userEvent.click(screen.getByRole('link', { name: 'Workbench' }));
-    await userEvent.click(screen.getByRole('link', { name: 'Terminal' }));
+    await userEvent.click(screen.getByRole('link', { name: 'Sidebar Research' }));
 
     await userEvent.type(await screen.findByLabelText(/US equity symbol/i), 'MSFT');
     await userEvent.click(screen.getByRole('button', { name: /Run research/i }));
@@ -1331,7 +1347,7 @@ describe('ResearchWorkspace New research', () => {
     return renderWithRouter(
       <QueryClientProvider client={queryClient}>
         <nav>
-          <Link to="/app/research">Terminal</Link>
+          <Link to="/app/research">Sidebar Research</Link>
           <Link to="/app/workbench">Workbench</Link>
           <Link to="/app/research/other-run">Other run</Link>
           <Link to="/app/research" state={{ focusSearch: true }}>
@@ -1350,7 +1366,7 @@ describe('ResearchWorkspace New research', () => {
   }
   const blank = /Enter a US equity symbol above/i;
 
-  it('opens a blank, focused search from a run, and Terminal stays there', async () => {
+  it('opens a blank, focused search from a run, and Research stays there', async () => {
     renderApp(`/app/research/${informationalRun.run_id}`);
     await userEvent.click(await screen.findByRole('button', { name: 'New research' }));
     expect(await screen.findByText(blank)).toBeInTheDocument();
@@ -1358,7 +1374,7 @@ describe('ResearchWorkspace New research', () => {
     expect(screen.getByLabelText(/US equity symbol/i)).toHaveValue('');
 
     await userEvent.click(screen.getByRole('link', { name: 'Workbench' }));
-    await userEvent.click(screen.getByRole('link', { name: 'Terminal' }));
+    await userEvent.click(screen.getByRole('link', { name: 'Sidebar Research' }));
     expect(await screen.findByText(blank)).toBeInTheDocument();
   });
 
@@ -1400,12 +1416,12 @@ describe('ResearchWorkspace New research', () => {
     expect(await screen.findByText(blank)).toBeInTheDocument();
   });
 
-  it('keeps a blank search opened from Terminal blank when Back returns to it after another run opened', async () => {
+  it('keeps a blank search opened from Research blank when Back returns to it after another run opened', async () => {
     renderApp(`/app/research/${informationalRun.run_id}`);
     await userEvent.click(await screen.findByRole('button', { name: 'New research' }));
     expect(await screen.findByText(blank)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('link', { name: 'Workbench' }));
-    await userEvent.click(screen.getByRole('link', { name: 'Terminal' }));
+    await userEvent.click(screen.getByRole('link', { name: 'Sidebar Research' }));
     expect(await screen.findByText(blank)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('link', { name: 'Other run' }));
     expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
@@ -1426,7 +1442,7 @@ describe('ResearchWorkspace New research', () => {
     const pendingRun = deferred<typeof informationalRun>();
     vi.mocked(api.createResearchRun).mockReturnValueOnce(pendingRun.promise);
     renderApp('/app/workbench');
-    await userEvent.click(screen.getByRole('link', { name: 'Terminal' }));
+    await userEvent.click(screen.getByRole('link', { name: 'Sidebar Research' }));
     await userEvent.type(await screen.findByLabelText(/US equity symbol/i), 'AAPL');
     await userEvent.click(screen.getByRole('button', { name: /Run research/i }));
     await userEvent.click(screen.getByRole('link', { name: 'Workbench' }));

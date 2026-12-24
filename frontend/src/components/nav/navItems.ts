@@ -3,19 +3,12 @@ import { workbenchEnabled } from '../../lib/flags';
 export interface NavItem {
   label: string;
   icon: string;
-  to: string | null;
+  to: string;
 }
 
-const NAV_ITEMS: NavItem[] = [
-  { label: 'Terminal', icon: 'terminal', to: '/app/research' },
-  { label: 'Portfolio', icon: 'account_balance_wallet', to: null },
-  { label: 'Risk', icon: 'query_stats', to: null },
-  { label: 'Settings', icon: 'settings', to: '/app/settings' },
-];
-
+const RESEARCH: NavItem = { label: 'Research', icon: 'search', to: '/app/research' };
 const WORKBENCH: NavItem = { label: 'Workbench', icon: 'science', to: '/app/workbench' };
+export const SETTINGS: NavItem = { label: 'Settings', icon: 'settings', to: '/app/settings' };
 
-export function navItems(): NavItem[] {
-  if (!workbenchEnabled()) return NAV_ITEMS;
-  return [NAV_ITEMS[0], WORKBENCH, ...NAV_ITEMS.slice(1)];
-}
+/** Places only: what a page creates is started on that page. */
+export const navItems = (): NavItem[] => [RESEARCH, ...(workbenchEnabled() ? [WORKBENCH] : []), SETTINGS];

@@ -111,8 +111,10 @@ test.describe('Research workbench journey (route-mocked, keyboard only, 360 px)'
     await mockExperiments(page);
 
     await page.goto('/app/workbench');
-    await expect(page.getByRole('heading', { name: 'Research workbench' })).toBeVisible();
-    await expect(page.getByText(SURVIVORSHIP_LABEL).first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Your experiments' })).toBeVisible();
+    await expect(page.getByText(SURVIVORSHIP_LABEL)).toBeVisible();
+    await press(page, /New experiment/, 'link');
+    await expect(page).toHaveURL(/\/app\/workbench\/new$/);
 
     await typeInto(page, /^Question/, QUESTION);
     await typeInto(page, /^Symbols/, 'AAPL MSFT');
@@ -132,9 +134,11 @@ test.describe('Research workbench journey (route-mocked, keyboard only, 360 px)'
     await expect(page.getByRole('heading', { name: QUESTION })).toBeVisible();
     await expect(page.getByRole('table', { name: /Metrics/ })).toBeVisible({ timeout: 10_000 });
 
-    // Leave and come back through the history list.
-    await page.goto('/app/research');
-    await page.goto('/app/workbench');
+    // Back to the list by the path at the top, and open the result from it.
+    const back = page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Workbench' });
+    await back.focus();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/app\/workbench$/);
     await press(page, new RegExp(QUESTION), 'link');
     await expect(page).toHaveURL(/\/app\/workbench\/exp-1$/);
     await expect(page.getByText('MSFT is missing 2 sessions.')).toBeVisible();
