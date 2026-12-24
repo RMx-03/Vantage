@@ -432,7 +432,9 @@ describe('ResearchWorkspace', () => {
     await userEvent.type(screen.getByLabelText(/US equity symbol/i), 'AAPL');
     await userEvent.click(screen.getByRole('button', { name: /Run research/i }));
 
-    await userEvent.click(await screen.findByRole('button', { name: /View History/i }));
+    // The run closes the open panel as it lands, so open it again only after that.
+    expect(await screen.findByText(informationalRun.summary!)).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: /View History/i }));
     expect(
       await screen.findByRole('link', { name: /AAPL.*Jul 31, 2026/i })
     ).toBeVisible();
