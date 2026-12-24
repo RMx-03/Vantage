@@ -41,7 +41,8 @@ export default function MetricsSheet({
   const rowsFor = (columns: number) => Math.ceil(ordered.length / columns);
   const firstKey = ordered.find((c) => highlighted.has(c.key))?.key;
 
-  // Fewer, wider columns while the sheet is narrow: at 6 most names are cut on a window under 1700 px.
+  // Columns of at least 285 px, down to 4 of them: every name but one then fits, with room for fonts
+  // that draw wider on another system.
   // Not on a short window, where the extra rows would push the chart below out of view.
   const rows = { '--rows-4': rowsFor(4), '--rows-5': rowsFor(5), '--rows-6': rowsFor(6) } as CSSProperties;
 
@@ -51,7 +52,7 @@ export default function MetricsSheet({
       <div className="@container overflow-hidden">
         <div
           style={rows}
-          className="-mr-px grid grid-flow-col auto-cols-fr grid-rows-[repeat(var(--rows-6),auto)] [@media(min-height:730px)]:@max-[1640px]:grid-rows-[repeat(var(--rows-5),auto)] [@media(min-height:730px)]:@max-[1400px]:grid-rows-[repeat(var(--rows-4),auto)]"
+          className="-mr-px grid grid-flow-col auto-cols-fr grid-rows-[repeat(var(--rows-6),auto)] [@media(min-height:730px)]:@max-[1710px]:grid-rows-[repeat(var(--rows-5),auto)] [@media(min-height:730px)]:@max-[1425px]:grid-rows-[repeat(var(--rows-4),auto)]"
         >
           {ordered.map((cell) => {
             const selected = highlighted.has(cell.key);

@@ -453,8 +453,8 @@ test('Snapshot sheet: fewer, wider columns on a narrow window, so names are not 
     }));
   // The one name still cut is 284 px long ("Largest adjusted-close gap vs the cross-check source").
   for (const [width, columns] of [
-    [1920, 6],
-    [1680, 5],
+    [2200, 6],
+    [1920, 5],
     [1440, 4],
   ]) {
     await page.setViewportSize({ width, height: 900 });
