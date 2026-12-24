@@ -23,6 +23,7 @@ import { readSession, useSessionValue, writeSession } from '../../lib/sessionSta
 import ReportLoadBoundary from './report/ReportLoadBoundary';
 import WorkspaceBar from './report/WorkspaceBar';
 import SymbolBoard from './SymbolBoard';
+import CompanyList from './CompanyList';
 
 // Lazy, so the flagged report's panels stay out of the entry chunk flag-off users load.
 const FlaggedReport = lazy(() => import('./report/FlaggedReport'));
@@ -59,6 +60,7 @@ export default function ResearchWorkspace() {
 
 function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
   const [symbolInput, setSymbolInput] = useState('');
+  const [blankCount, setBlankCount] = useState(0);
   const { runId } = useParams<{ runId?: string }>();
   // The bare route is home. Arriving there from outside research (Terminal from Settings or the
   // Workbench) reopens the run this tab left open; from a run it shows home. So the target is
@@ -209,7 +211,10 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
   // Back or Forward to that page keep whatever was typed since.
   if (prevLocationKey !== locationKey) {
     setPrevLocationKey(locationKey);
-    if (blankRequested && navigationType !== 'POP') setSymbolInput('');
+    if (blankRequested && navigationType !== 'POP') {
+      setSymbolInput('');
+      setBlankCount((n) => n + 1);
+    }
   }
   if (prevPathname !== pathname) {
     setPrevPathname(pathname);
@@ -247,6 +252,10 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
   useEffect(() => {
     if (focusSearch) searchRef.current?.focus();
   }, [focusSearch, locationKey]);
+  const pickSymbol = (symbol: string) => {
+    setSymbolInput(symbol);
+    searchRef.current?.focus();
+  };
   const startNewResearch = useNewResearch();
   const shellRef = useRef<HTMLDivElement>(null);
 
@@ -280,7 +289,8 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
       <div
         ref={shellRef}
         tabIndex={-1}
-        className="w-full px-6 flex flex-col gap-3 outline-none has-[[data-report-fit]]:h-full has-[[data-report-fit]]:min-h-0"
+        data-home-fit={atHome || undefined}
+        className="w-full px-6 flex flex-col gap-3 outline-none data-home-fit:h-full has-[[data-report-fit]]:h-full has-[[data-report-fit]]:min-h-0"
       >
         <WorkspaceBar
           value={symbolInput}
@@ -299,18 +309,19 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
           <>
             {newRunState}
             {!starting && (
-              <SymbolBoard
-                runs={allRuns}
-                loading={isHistoryLoading}
-                error={isHistoryError}
-                onRetry={() => void refetchHistory()}
-                onPickExample={(symbol) => {
-                  setSymbolInput(symbol);
-                  searchRef.current?.focus();
-                }}
-                // The row that held focus unmounts; keep the keyboard at the top of this page.
-                onOpened={() => shellRef.current?.focus({ preventScroll: true })}
-              />
+              <>
+                <SymbolBoard
+                  runs={allRuns}
+                  loading={isHistoryLoading}
+                  error={isHistoryError}
+                  onRetry={() => void refetchHistory()}
+                  onPickExample={pickSymbol}
+                  // The row that held focus unmounts; keep the keyboard at the top of this page.
+                  onOpened={() => shellRef.current?.focus({ preventScroll: true })}
+                />
+                {/* Remounted by a new blank search, to take up what Start fresh has reset. */}
+                <CompanyList key={blankCount} ownerId={ownerId} onPick={pickSymbol} />
+              </>
             )}
           </>
         )}

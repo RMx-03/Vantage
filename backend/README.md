@@ -169,6 +169,16 @@ python -m scripts.purge_auth_attempts
 
 Running the file directly fails with `No module named 'app'`.
 
+## Refreshing the company list
+
+The research home page lists US-listed companies from one stored row in the database, not from this repository. The page shows the date of the last refresh. A new database has no list until this first runs, from `backend/`, with `SEC_USER_AGENT` set:
+
+```bash
+python -m scripts.refresh_company_list
+```
+
+It takes 15 to 20 minutes, because the SEC limits request rates. If it fails, the stored list stays as it was. Run it again to refresh the list, by hand or as a Heroku Scheduler job.
+
 ## Data providers
 
 Each data role names its provider in configuration. The defaults are the free providers:

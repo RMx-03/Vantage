@@ -599,6 +599,161 @@ test.describe('Research report, in-app navigation (report-modes flag on)', () =>
   });
 });
 
+const symbols = (page: Page) => page.getByRole('region', { name: 'Your symbols' });
+const companies = (page: Page) => page.getByRole('region', { name: 'US-listed companies' });
+
+/** Rows of a list wholly inside both its own scroll box and the window. */
+const rowsInView = (list: Locator) =>
+  list.locator('tbody').evaluate((body) => {
+    const table = body.parentElement!;
+    const box = table.parentElement!.getBoundingClientRect();
+    const top = table.querySelector('thead')!.getBoundingClientRect().bottom;
+    const bottom = Math.min(box.bottom, window.innerHeight);
+    return [...body.children].filter((row) => {
+      const r = row.getBoundingClientRect();
+      return r.top >= top - 1 && r.bottom <= bottom + 1;
+    }).length;
+  });
+
+/** Ten researched symbols (the most the home page lists) and 300 companies. */
+async function installFullHome(page: Page) {
+  await installFinishedRuns(page);
+  const items = Array.from({ length: 10 }, (_, i) => ({
+    ...msftInformationalRunV3,
+    symbol: i ? `SYM${i}` : 'MSFT',
+    run_id: i ? `00000000-0000-4000-8000-0000000001${i}0` : msftInformationalRunV3.run_id,
+  }));
+  await page.route('**/api/v1/research-runs?*', (route) => route.fulfill({ json: { items, next_cursor: null } }));
+  await page.route('**/api/v1/research-runs', (route) => route.fulfill({ json: { items, next_cursor: null } }));
+  await page.route('**/api/v1/companies', (route) =>
+    route.fulfill({
+      json: {
+        updated: '2026-12-24',
+        companies: Array.from({ length: 300 }, (_, i) => [
+          `T${String.fromCharCode(65 + (i % 26))}${String.fromCharCode(65 + Math.floor(i / 26))}`,
+          `Company ${i} With A Rather Long Registered Name Holdings Incorporated`,
+          i % 2 ? 'NYSE' : 'Nasdaq',
+          i % 3 ? 'National Commercial Banks' : 'Services-Computer Integrated Systems Design',
+          i % 5 ? 'NY' : 'Ontario, Canada',
+          [],
+        ]),
+      },
+    }),
+  );
+}
+
+test.describe('Company list on the research home (report-modes flag on)', () => {
+  for (const [width, height] of [
+    [1440, 900],
+    [1280, 700],
+    [1024, 768],
+    [390, 844],
+  ]) {
+    test(`${width} × ${height}: both lists show on one screen and scroll on their own`, async ({ page }, info) => {
+      await page.setViewportSize({ width, height });
+      await installFullHome(page);
+      await page.goto('/app/research');
+      await expect(companies(page).getByRole('button', { name: 'TAA', exact: true })).toBeVisible({ timeout: 15_000 });
+      await expect(symbols(page).getByRole('link', { name: 'MSFT', exact: true })).toBeVisible();
+
+      const fit = await measureFit(page);
+      expect(fit.page, 'the page does not scroll').toBeLessThanOrEqual(0);
+      expect(fit.main, 'main does not scroll').toBeLessThanOrEqual(0);
+      expect(fit.horizontal, 'nothing scrolls sideways').toEqual([]);
+      expect(await rowsInView(symbols(page)), 'symbols in view').toBeGreaterThanOrEqual(3);
+      expect(await rowsInView(companies(page)), 'companies in view').toBeGreaterThanOrEqual(3);
+      await expect(page.getByText(/Source: SEC/)).toBeInViewport({ ratio: 1 });
+      await info.attach('home', { body: await page.screenshot(), contentType: 'image/png' });
+
+      const bar = await page.getByLabel(/US equity symbol/i).boundingBox();
+      await companies(page).getByRole('row').nth(5).hover();
+      await page.mouse.wheel(0, 900);
+      await expect(companies(page).getByRole('button', { name: 'TAA', exact: true })).not.toBeInViewport();
+      await expect(companies(page).getByRole('columnheader', { name: 'Ticker' })).toBeInViewport();
+      await symbols(page).getByRole('link', { name: 'SYM9' }).scrollIntoViewIfNeeded();
+      await expect(symbols(page).getByRole('columnheader', { name: 'Symbol' })).toBeInViewport();
+      expect(await page.getByLabel(/US equity symbol/i).boundingBox()).toEqual(bar);
+    });
+  }
+
+  test('a run that cannot start leaves both lists readable, and Start fresh resets the company list', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installFullHome(page);
+    await page.route('**/api/v1/research-runs', (route) =>
+      route.request().method() === 'POST'
+        ? route.fulfill({ status: 503, json: { detail: { code: 'BUSY', message: 'Try later.', retryable: true } } })
+        : route.fallback(),
+    );
+    await page.goto('/app/research');
+    await expect(companies(page).getByRole('button', { name: 'TAA', exact: true })).toBeVisible({ timeout: 15_000 });
+    await page.getByLabel(/US equity symbol/i).fill('MS');
+    await page.getByLabel(/US equity symbol/i).press('Enter');
+    await expect(page.getByText('Failed to complete research run')).toBeVisible();
+    await page.getByText(/Source: SEC/).scrollIntoViewIfNeeded();
+    await expect(page.getByText(/Source: SEC/)).toBeInViewport({ ratio: 1 });
+    expect(await rowsInView(companies(page)), 'companies in view').toBeGreaterThanOrEqual(3);
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await companies(page).getByRole('row').nth(3).hover();
+    await page.mouse.wheel(0, 700);
+    const scroller = companies(page).locator('table').locator('..');
+    await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    await page.getByRole('button', { name: 'Start fresh' }).click();
+    await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBe(0);
+  });
+
+  test('a window too short for both lists scrolls to them', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 420 });
+    await installFullHome(page);
+    await page.goto('/app/research');
+    await expect(companies(page).getByRole('button', { name: 'TAA', exact: true })).toBeVisible({ timeout: 15_000 });
+    await page.getByText(/Source: SEC/).scrollIntoViewIfNeeded();
+    await expect(page.getByText(/Source: SEC/)).toBeInViewport({ ratio: 1 });
+    expect(await rowsInView(companies(page))).toBeGreaterThanOrEqual(3);
+  });
+
+  test('a company fills the search box without starting a run, and the list comes back as it was left', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await installFullHome(page);
+    const posts: string[] = [];
+    page.on('request', (r) => r.method() === 'POST' && r.url().includes('research-runs') && posts.push(r.url()));
+    await page.goto('/app/research');
+    const box = page.getByLabel(/US equity symbol/i);
+    await companies(page).getByRole('searchbox').fill('bank');
+    await companies(page).getByRole('row').nth(3).hover();
+    await page.mouse.wheel(0, 700);
+    const scroller = companies(page).locator('table').locator('..');
+    await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBe(700);
+
+    const row = companies(page).getByRole('row', { name: /Company 40 / });
+    await row.getByRole('cell').first().click();
+    await expect(box).toHaveValue('TOB');
+    await expect(box).toBeFocused();
+    await expect(page).toHaveURL(/\/app\/research$/);
+    expect(posts).toEqual([]);
+
+    await symbols(page).getByRole('link', { name: 'MSFT', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'MSFT', exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(companies(page)).toHaveCount(0);
+    await page.goBack();
+    await expect(companies(page).getByRole('searchbox')).toHaveValue('bank');
+    await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBe(700);
+  });
+
+  test('a list that cannot load leaves the rest of the page working', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await installFullHome(page);
+    await page.route('**/api/v1/companies', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"updated":"2026-12-24","compa' }));
+    await page.goto('/app/research');
+    await expect(companies(page).getByRole('alert')).toContainText('could not be loaded', { timeout: 15_000 });
+    await expect(symbols(page).getByRole('link', { name: 'MSFT', exact: true })).toBeVisible();
+    await page.unroute('**/api/v1/companies');
+    await installFullHome(page);
+    await companies(page).getByRole('button', { name: 'Try again' }).click();
+    await expect(companies(page).getByRole('button', { name: 'TAA', exact: true })).toBeVisible();
+  });
+});
+
 test.describe('Research home (report-modes flag on)', () => {
   for (const [width, height] of [
     [1440, 900],
@@ -613,7 +768,7 @@ test.describe('Research home (report-modes flag on)', () => {
       await expect(page.getByRole('link', { name: 'MSFT', exact: true })).toBeVisible({ timeout: 15_000 });
       // The table itself fits: no sideways scrolling, even on a phone.
       expect(
-        await page.getByRole('table').evaluate((t) => t.scrollWidth - t.parentElement!.clientWidth),
+        await symbols(page).getByRole('table').evaluate((t) => t.scrollWidth - t.parentElement!.clientWidth),
       ).toBeLessThanOrEqual(0);
 
       const home = await symbol.boundingBox();
@@ -633,7 +788,7 @@ test.describe('Research home (report-modes flag on)', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await installFinishedRuns(page);
     await page.goto('/app/research');
-    await page.getByRole('row', { name: /MSFT/ }).getByRole('cell').last().click();
+    await symbols(page).getByRole('row', { name: /MSFT/ }).getByRole('cell').last().click();
     await expect(page).toHaveURL(new RegExp(msftInformationalRunV3.run_id));
     await expect(page.getByRole('heading', { level: 1, name: 'MSFT', exact: true })).toBeVisible({ timeout: 15_000 });
     await page.goBack();
