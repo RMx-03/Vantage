@@ -604,6 +604,15 @@ class ResearchRunRepository:
                 ),
             )
 
+        last_close: float | None = None
+        if (
+            row.workflow_status == WorkflowStatus.SUCCEEDED.value
+            and row.snapshot is not None
+            and row.snapshot.price_bars
+        ):
+            last_bar = max(row.snapshot.price_bars, key=lambda b: b["session_date"])
+            last_close = last_bar["adjusted_close"]
+
         return ResearchRun(
             run_id=row.public_id,
             symbol=cast(Any, row.symbol),
@@ -632,4 +641,5 @@ class ResearchRunRepository:
             ),
             error_code=row.error_code,
             error_message_safe=row.error_message_safe,
+            last_close=last_close,
         )
