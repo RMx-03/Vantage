@@ -861,6 +861,8 @@ test.describe('Research home (report-modes flag on)', () => {
         await symbols(page).getByRole('table').evaluate((t) => t.scrollWidth - t.parentElement!.clientWidth),
       ).toBeLessThanOrEqual(0);
 
+      // The label beside the box narrows when its web font arrives, which moves the box.
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
       const home = await symbol.boundingBox();
       await symbol.fill('MS');
       await symbol.press('Enter');

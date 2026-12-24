@@ -16,6 +16,7 @@ import type { EvidenceFacts } from './useReportSelection';
 type Mode = 'relative' | 'price';
 
 const UNAVAILABLE = 'No price data was saved for this run.';
+const LOAD_FAILED = 'The price data could not be loaded.';
 // The policy's INSUFFICIENT_PRICE_HISTORY wording (backend/app/services/policy.py).
 const INSUFFICIENT = 'Fewer than 21 daily sessions are available for metric calculation.';
 
@@ -110,6 +111,8 @@ export default function PriceWindowPanel({
   });
   const data = enabled && query.data?.sessions.length ? query.data : null;
   const pending = enabled && query.isPending;
+  // Only a 404 says that nothing was saved; after any other failure the window may well exist.
+  const failed = enabled && query.isError && !(query.error instanceof ApiError && query.error.status === 404);
 
   return (
     <ReportPanel
@@ -149,7 +152,19 @@ export default function PriceWindowPanel({
             onSelectEvidence={onSelectEvidence}
           />
         ) : (
-          <p className="text-sm text-outline">{pending ? 'Loading price window…' : UNAVAILABLE}</p>
+          <p className="text-sm text-outline">
+            {pending ? 'Loading price window…' : failed ? LOAD_FAILED : UNAVAILABLE}
+          </p>
+        )}
+        {failed && !data && (
+          <button
+            type="button"
+            disabled={query.isFetching}
+            onClick={() => void query.refetch()}
+            className="self-start mt-3 px-3 h-8 border border-outline-variant bg-surface-container-low font-label text-[11px] uppercase tracking-widest text-on-surface-variant hover:text-on-surface hover:border-outline disabled:opacity-50 transition-colors"
+          >
+            Try again
+          </button>
         )}
       </div>
     </ReportPanel>

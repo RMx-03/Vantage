@@ -125,6 +125,11 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
 
   const selectedRun: ResearchRun | null = routeRun ?? null;
 
+  // The run on screen that was seen running here: only its end is news.
+  const [seenRunningId, setSeenRunningId] = useState<string | null>(null);
+  const running = selectedRun?.workflow_status === 'running';
+  if (running && seenRunningId !== selectedRun.run_id) setSeenRunningId(selectedRun.run_id);
+
   // Only a run that loaded for this owner is remembered: on an owner switch this workspace
   // mounts on the previous owner's URL for a moment, and that path must not be kept.
   const loadedRunId = routeRun?.run_id;
@@ -208,6 +213,7 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
   }
   if (prevPathname !== pathname) {
     setPrevPathname(pathname);
+    setSeenRunningId(null);
     setRedirectTo(undefined);
     if (mutation.isError) {
       mutation.reset();
@@ -302,6 +308,11 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
           current={runId ? runLabel : atSymbols ? 'Your symbols' : 'Research'}
           action={<NewLink label="New research" to="/app/research" state={{ focusSearch: true }} />}
         />
+        {/* The report replaces the running panel silently, so its arrival is said here. */}
+        <p data-testid="run-finished" aria-live="polite" className="sr-only">
+          {selectedRun && !running && selectedRun.run_id === seenRunningId &&
+            `Research on ${selectedRun.symbol} has finished: ${(selectedRun.research_status ?? selectedRun.workflow_status).replace(/_/g, ' ')}.`}
+        </p>
         <WorkspaceBar
           value={symbolInput}
           onChange={setSymbolInput}

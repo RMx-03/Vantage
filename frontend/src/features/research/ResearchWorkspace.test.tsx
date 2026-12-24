@@ -967,6 +967,28 @@ describe('ResearchWorkspace report modes flag', () => {
     }
   });
 
+  it('announces that a run it saw running has finished, and says nothing about one already finished', async () => {
+    vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
+    vi.useFakeTimers();
+    try {
+      vi.mocked(api.getResearchRun).mockResolvedValueOnce(msRunning).mockResolvedValue(msReviewRunV3);
+      const { unmount } = renderWorkspace({ route: `/app/research/${msRunning.run_id}` });
+      const said = () => screen.getByTestId('run-finished');
+      await act(async () => void (await vi.advanceTimersByTimeAsync(50)));
+      expect(said()).toBeEmptyDOMElement();
+      expect(said()).toHaveAttribute('aria-live', 'polite');
+      await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)));
+      expect(said()).toHaveTextContent('Research on MS has finished: review.');
+      unmount();
+
+      openRun();
+      await act(async () => void (await vi.advanceTimersByTimeAsync(50)));
+      expect(said()).toBeEmptyDOMElement();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('marks a run opened from the route as historical', async () => {
     vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
     openRun();

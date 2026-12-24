@@ -248,12 +248,27 @@ describe('PriceWindowPanel', () => {
   it.each([
     ['PRICE_WINDOW_UNAVAILABLE', 404],
     ['RUN_NOT_FOUND', 404],
-    ['INTERNAL_ERROR', 500],
-  ])('shows the plain message on %s (%i)', async (code, status) => {
+  ])('says nothing was saved on %s (%i)', async (code, status) => {
     fetchWindow.mockRejectedValue(new ApiError(status, { code, message: 'x' }));
     renderPanel();
     expect(await screen.findByText('No price data was saved for this run.')).toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Chart mode' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it.each([
+    ['a server error', new ApiError(500, { code: 'INTERNAL_ERROR', message: 'x' })],
+    ['an expired session', new ApiError(401, { code: 'AUTH_REQUIRED', message: 'x' })],
+    ['no connection', new TypeError('Failed to fetch')],
+  ])('does not claim nothing was saved on %s, and tries again when asked', async (_name, error) => {
+    fetchWindow.mockRejectedValue(error);
+    renderPanel();
+    const again = await screen.findByRole('button', { name: 'Try again' }, { timeout: 4000 });
+    expect(screen.getByText('The price data could not be loaded.')).toBeInTheDocument();
+    expect(screen.queryByText('No price data was saved for this run.')).toBeNull();
+    fetchWindow.mockResolvedValue(priceWindowFixture);
+    await userEvent.click(again);
+    expect(await screen.findByRole('group', { name: 'Chart mode' })).toBeInTheDocument();
   });
 
   it('does not retry a 404', async () => {
