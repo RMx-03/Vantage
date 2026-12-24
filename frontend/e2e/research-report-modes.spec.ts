@@ -436,6 +436,35 @@ for (const [mode, { name: modeName, tabs }] of Object.entries(MODES)) {
   });
 }
 
+test('Snapshot sheet: fewer, wider columns on a narrow window, so names are not cut', async ({ page }) => {
+  await page.addInitScript(() =>
+    localStorage.setItem('vantage:display', JSON.stringify({ direction: 'greenred', mode: 'C' })),
+  );
+  await installFinishedRuns(page);
+  await page.setViewportSize({ width: 1920, height: 900 });
+  await page.goto(`/app/research/${msReviewRunV3.run_id}`);
+  const cells = page.locator('[data-metric-key]');
+  await expect(cells).toHaveCount(msReviewRunV3.metrics.length, { timeout: 15_000 });
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  const sheet = () =>
+    cells.evaluateAll((all) => ({
+      columns: new Set(all.map((c) => Math.round(c.getBoundingClientRect().left))).size,
+      cut: all.filter((c) => [...c.querySelectorAll('.truncate')].some((t) => t.scrollWidth > t.clientWidth)).length,
+    }));
+  // The one name still cut is 284 px long ("Largest adjusted-close gap vs the cross-check source").
+  for (const [width, columns] of [
+    [1920, 6],
+    [1680, 5],
+    [1440, 4],
+  ]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect.poll(sheet, `${width} px`).toEqual({ columns, cut: 1 });
+  }
+  // A short window keeps six columns: more rows would push the chart out of view.
+  await page.setViewportSize({ width: 1440, height: 700 });
+  await expect.poll(async () => (await sheet()).columns).toBe(6);
+});
+
 test.describe('Research report, header mode buttons', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
