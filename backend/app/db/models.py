@@ -261,7 +261,8 @@ class ProviderCacheRow(Base):
     retrieved_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )
-    # Parsed Form 4 filings never change, so they are exempt from the purge.
+    # Exempt from the purge: parsed Form 4 filings never change, and the company list stays
+    # until it is refreshed.
     immutable: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
