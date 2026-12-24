@@ -63,7 +63,8 @@ export default function Terminal() {
         {/* A report that fits the screen (data-report-fit) takes main's full height under the banner. */}
         <main className="flex-1 overflow-y-auto [scrollbar-gutter:stable] w-full has-[[data-report-fit]]:flex has-[[data-report-fit]]:flex-col">
           <VerificationBanner />
-          <div className="py-6 md:py-8 has-[[data-report-fit]]:flex-1 has-[[data-report-fit]]:min-h-0 has-[[data-report-fit]]:py-4">
+          {/* One padding wherever the research bar shows, so it never moves when a report opens. */}
+          <div className="py-6 md:py-8 has-[[data-workspace-bar]]:py-4 has-[[data-report-fit]]:flex-1 has-[[data-report-fit]]:min-h-0">
             <Outlet />
           </div>
         </main>
