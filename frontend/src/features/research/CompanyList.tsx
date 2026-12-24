@@ -1,9 +1,9 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { listCompanies, type Company } from '../../api/companies';
+import type { Company } from '../../api/companies';
 import { ApiError } from '../../api/researchRuns';
 import { COMPANY_FILTER, keepCompanyListPlace, readCompanyListPlace } from '../../lib/tabState';
 import { readSession, writeSession } from '../../lib/sessionState';
+import { matchRank, tickerFor, useCompanies } from './companies';
 import { formatUtcDate } from './dateFormatters';
 
 /** Rows drawn at first, and added each time the end comes near: thousands at once are slow. */
@@ -19,10 +19,8 @@ function matching(companies: readonly Company[], filter: string): readonly Compa
   const groups: Company[][] = [[], [], []];
   for (const company of companies) {
     const [ticker, name, , industry, , others] = company;
-    const tickers = [ticker, ...others].map((t) => t.toLowerCase());
-    if (tickers.includes(text)) groups[0].push(company);
-    else if (tickers.some((t) => t.startsWith(text))) groups[1].push(company);
-    else if (name.toLowerCase().includes(text) || industry?.toLowerCase().includes(text)) groups[2].push(company);
+    const rank = matchRank([ticker, ...others], name, text) ?? (industry?.toLowerCase().includes(text) ? 2 : null);
+    if (rank !== null) groups[rank].push(company);
   }
   return groups.flat();
 }
@@ -90,9 +88,9 @@ function Companies({
           </tr>
         </thead>
         <tbody>
-          {companies.slice(0, rows).map(([ticker, name, exchange, industry, headquarters, others]) => {
-            // A share class typed in full is the one the user means.
-            const shown = others.includes(typed) ? typed : ticker;
+          {companies.slice(0, rows).map((company) => {
+            const [ticker, name, exchange, industry, headquarters, others] = company;
+            const shown = tickerFor(company, filter);
             const alsoFound = typed ? [ticker, ...others].filter((t) => t !== shown && t.startsWith(typed)) : [];
             return (
               <tr
@@ -139,11 +137,7 @@ export default function CompanyList({
   ownerId: string | null;
   onPick: (ticker: string) => void;
 }) {
-  const { data, isError, error, refetch } = useQuery({
-    queryKey: ['companies'],
-    queryFn: listCompanies,
-    staleTime: Infinity,
-  });
+  const { data, isError, error, refetch } = useCompanies();
   // Kept here and only remembered in the session, so it works where storage is refused.
   const [filter, setFilter] = useState(() => readSession<string>(COMPANY_FILTER, ownerId) ?? '');
   const [place, setPlace] = useState(() => {

@@ -154,6 +154,22 @@ export interface ResearchRun {
   last_close?: number | null;
 }
 
+/** One symbol the user has researched. */
+export interface ResearchSymbol {
+  symbol: string;
+  run_count: number;
+  newest: { run_id: string; created_at: string; workflow_status: WorkflowStatus };
+  /** The newest succeeded run, often `newest` itself; null when none has succeeded. */
+  completed: {
+    run_id: string;
+    as_of: string | null;
+    research_status: ResearchStatus | null;
+    last_close: number | null;
+    price_quality: ComponentQuality | null;
+    returns: ResearchMetric[];
+  } | null;
+}
+
 export interface ResearchRunPage {
   items: ResearchRun[];
   next_cursor: string | null;

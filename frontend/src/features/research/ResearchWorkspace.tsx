@@ -25,6 +25,8 @@ import { readSession, useSessionValue, writeSession } from '../../lib/sessionSta
 import ReportLoadBoundary from './report/ReportLoadBoundary';
 import WorkspaceBar from './report/WorkspaceBar';
 import SymbolBoard from './SymbolBoard';
+import AllSymbols from './AllSymbols';
+import { useSymbols } from './useSymbols';
 import CompanyList from './CompanyList';
 
 // Lazy, so the flagged report's panels stay out of the entry chunk flag-off users load.
@@ -36,8 +38,6 @@ const loadingLine = (
   </p>
 );
 
-/** How often the symbols refresh while one of their runs is still running. */
-const BOARD_REFRESH_MS = 10_000;
 const SYMBOL_PATTERN = /^[A-Z][A-Z0-9.]{0,9}$/;
 
 export default function ResearchWorkspace() {
@@ -71,8 +71,9 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
   const { pathname, search, state: navState, key: locationKey } = useLocation();
   const entryState = navState as { focusSearch?: boolean; blank?: boolean; panel?: string } | null;
   const blankRequested = entryState?.focusSearch === true;
+  const atSymbols = reportModesEnabled() && pathname === '/app/research/symbols';
   const [redirectTo, setRedirectTo] = useState(() => {
-    if (runId || entryState?.blank) return undefined;
+    if (runId || atSymbols || entryState?.blank) return undefined;
     const path = readSession<string>(LAST_PATH, ownerId);
     return path?.startsWith('/app/research/') ? path : undefined;
   });
@@ -157,28 +158,18 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
   }, [routeRunId, routeRunStatus, ownerId, queryClient]);
   const isHistorical = Boolean(runId) && !createdRuns?.includes(runId!);
 
-  const {
-    data: historyData,
-    isLoading: isHistoryLoading,
-    isError: isHistoryError,
-    refetch: refetchHistory,
-  } = useInfiniteQuery({
+  // The report compares its run with the previous one from here; the pages without a run list symbols.
+  const { data: historyData } = useInfiniteQuery({
     queryKey: ['research-runs', ownerId],
     queryFn: ({ pageParam }) => listResearchRuns(pageParam),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage?.next_cursor ?? undefined,
-    enabled: ownerId !== null,
+    enabled: ownerId !== null && (Boolean(runId) || !reportModesEnabled()),
     staleTime: 30_000,
-    refetchInterval: (query) =>
-      reportModesEnabled() &&
-      !runId &&
-      query.state.data?.pages.some((page) => page.items.some((run) => run.workflow_status === 'running'))
-        ? BOARD_REFRESH_MS
-        : false,
   });
+  const symbolsQuery = useSymbols(ownerId, { enabled: reportModesEnabled() && !runId, live: true });
 
   const allRuns = historyData?.pages.flatMap((page) => page.items) ?? [];
-  const recent = recentSymbols(allRuns);
 
   const normalizedSymbol = symbolInput.trim().toUpperCase();
   const isValidSymbol = SYMBOL_PATTERN.test(normalizedSymbol);
@@ -222,10 +213,11 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
     }
   }
 
-  const atHome = !runId && !redirectTo;
+  const noRun = !runId && !redirectTo;
+  const atHome = noRun && !atSymbols;
   useEffect(() => {
-    if (atHome) forgetLastRun(ownerId);
-  }, [atHome, ownerId]);
+    if (noRun) forgetLastRun(ownerId);
+  }, [noRun, ownerId]);
   // The mark replaces focusSearch, so coming back to this entry never takes the focus again.
   const unmarked = atHome && !entryState?.blank;
   useEffect(() => {
@@ -285,7 +277,18 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
         )}
       </>
     );
-    // One bar for both routes, outside everything that changes below it, so it never remounts.
+    // The link or row that held the focus goes away with the page it leaves; keep the keyboard at the top of this one.
+    const focusPage = () => shellRef.current?.focus({ preventScroll: true });
+    const research = { label: 'Research', to: '/app/research', onClick: focusPage };
+    const symbolList = {
+      symbols: symbolsQuery.data ?? [],
+      loading: symbolsQuery.isPending,
+      error: symbolsQuery.isError,
+      onRetry: () => void symbolsQuery.refetch(),
+      onPickExample: pickSymbol,
+      onOpened: focusPage,
+    };
+    // One bar for every research page, outside everything that changes below it, so it never remounts.
     return (
       <div
         ref={shellRef}
@@ -294,22 +297,17 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
         className="w-full px-6 flex flex-col gap-3 outline-none data-home-fit:h-full has-[[data-report-fit]]:h-full has-[[data-report-fit]]:min-h-0"
       >
         <Breadcrumb
-          // The link goes away with the page it leaves; keep the keyboard at the top of this one.
-          path={
-            runId
-              ? [{ label: 'Research', to: '/app/research', onClick: () => shellRef.current?.focus({ preventScroll: true }) }]
-              : []
-          }
-          current={runId ? runLabel : 'Research'}
+          path={atHome ? [] : [research]}
+          current={runId ? runLabel : atSymbols ? 'Your symbols' : 'Research'}
         />
         <WorkspaceBar
           value={symbolInput}
           onChange={setSymbolInput}
           onSubmit={handleSubmit}
-          recent={recent}
-          onPickRecent={setSymbolInput}
           submitting={mutation.isPending}
           valid={isValidSymbol}
+          ownerId={ownerId}
+          onOpenRun={(id) => navigate(`/app/research/${id}`, { replace: id === runId })}
           inputRef={searchRef}
           onViewHistory={historyPanel.show}
         />
@@ -317,17 +315,10 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
         {!runId && (
           <>
             {newRunState}
-            {!starting && (
+            {!starting && atSymbols && <AllSymbols {...symbolList} />}
+            {!starting && !atSymbols && (
               <>
-                <SymbolBoard
-                  runs={allRuns}
-                  loading={isHistoryLoading}
-                  error={isHistoryError}
-                  onRetry={() => void refetchHistory()}
-                  onPickExample={pickSymbol}
-                  // The row that held focus unmounts; keep the keyboard at the top of this page.
-                  onOpened={() => shellRef.current?.focus({ preventScroll: true })}
-                />
+                <SymbolBoard {...symbolList} />
                 <CompanyList ownerId={ownerId} onPick={pickSymbol} />
               </>
             )}
@@ -348,6 +339,7 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
                         onCheckAgain: () => void refetchRouteRun(),
                         mode: reportMode,
                         onModeChange: (m: ReportMode) => writeSession(SESSION_REPORT_MODE, ownerId, m),
+                        onRunAgain: () => pickSymbol(selectedRun.symbol),
                       }
                     : null
                 }
@@ -418,7 +410,7 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
           value={symbolInput}
           onChange={setSymbolInput}
           onSubmit={handleSubmit}
-          recent={recent}
+          recent={recentSymbols(allRuns)}
           onPickRecent={setSymbolInput}
           submitting={mutation.isPending}
           valid={isValidSymbol}

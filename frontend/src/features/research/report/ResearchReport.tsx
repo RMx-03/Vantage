@@ -26,6 +26,7 @@ export default function ResearchReport({
   onCheckAgain,
   mode,
   onModeChange,
+  onRunAgain,
 }: {
   run: ResearchRun;
   /** The workspace's already-loaded history; "Δ prev" reads it and makes no request. */
@@ -37,6 +38,7 @@ export default function ResearchReport({
   mode?: ReportMode;
   /** The header's mode buttons call this; the caller keeps the choice for the session. */
   onModeChange?: (mode: ReportMode) => void;
+  onRunAgain?: () => void;
 }) {
   const receipt = usePanel('receipt');
   const fits = useFitsViewport();
@@ -56,6 +58,7 @@ export default function ResearchReport({
         mode={effectiveMode}
         fits={fits}
         onModeChange={onModeChange}
+        onRunAgain={onRunAgain}
       />
       {run.workflow_status === 'running' ? (
         <RunningPanel run={run} exhausted={exhausted} onCheckAgain={onCheckAgain} />

@@ -137,6 +137,7 @@ export default function ReportHeaderStrip({
   mode = 'D',
   fits = false,
   onModeChange,
+  onRunAgain,
 }: {
   run: ResearchRun;
   historical?: boolean;
@@ -145,6 +146,8 @@ export default function ReportHeaderStrip({
   mode?: ReportMode;
   fits?: boolean;
   onModeChange?: (mode: ReportMode) => void;
+  /** Puts the symbol in the search box; the user still starts the run there. */
+  onRunAgain?: () => void;
 }) {
   const running = run.workflow_status === 'running';
   const failed = run.workflow_status === 'failed';
@@ -180,6 +183,19 @@ export default function ReportHeaderStrip({
           label="Copy link to this run"
         />
         {onModeChange && <ModeButtons mode={mode} fits={fits} onModeChange={onModeChange} />}
+        {onRunAgain && !running && (
+          <button
+            type="button"
+            title={`Put ${run.symbol} in the search box`}
+            onClick={onRunAgain}
+            className="flex items-center gap-1 px-2 py-0.5 text-outline hover:text-on-surface border border-outline-variant/40 font-label text-[10px] uppercase tracking-widest"
+          >
+            <span aria-hidden="true" className="material-symbols-outlined text-[14px]">
+              refresh
+            </span>
+            Run again
+          </button>
+        )}
         <button
           type="button"
           onClick={onOpenReceipt}
