@@ -1,0 +1,30 @@
+name: Watch production
+
+# GitHub emails whoever last changed this schedule when a run fails. It can start runs late, and it
+# stops them after 60 days without a commit to the repository.
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ready:
+    name: Site and database answer
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The retries outlast a restart or a deploy, about two minutes.
+      - name: Ask the API whether its database answers
+        run: >-
+          curl --silent --show-error --fail --output /dev/null
+          --max-time 35 --retry 6 --retry-delay 20 --retry-all-errors
+          https://vantage-server-e3b86ec0eca4.herokuapp.com/ready
+
+      - name: Ask the site for its page
+        if: always()
+        run: >-
+          curl --silent --show-error --fail --output /dev/null
+          --max-time 35 --retry 6 --retry-delay 20 --retry-all-errors
+          https://vantage-six-coral.vercel.app/
