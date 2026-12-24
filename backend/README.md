@@ -16,6 +16,11 @@ The market role needs Alpaca keys (`ALPACA_API_KEY_ID`, `ALPACA_API_SECRET_KEY`)
 
 ## API
 
+### Health
+
+- `GET /` answers while the process runs. It does not touch the database.
+- `GET /ready` answers `200` when the database answers a query, and `503` when it does not.
+
 ### Authentication — `/api/v1/auth`
 
 | Route | Purpose |
@@ -131,7 +136,7 @@ Other settings that matter in a deployment:
 | `EXPERIMENT_EXECUTOR_MAX_WORKERS`, `EXPERIMENT_DEADLINE_SECONDS` | Concurrent simulations per process (default `1`) and the time limit for one (default `300`). |
 | `EXPERIMENT_MAX_PER_OWNER`, `EXPERIMENT_STORAGE_LIMIT_MB` | Saved experiments per account (default `25`) and the total stored inputs across all accounts (default `300` MB, sized for a 1 GB Postgres plan). |
 
-Provider credentials are needed only for the selected `LLM_PROVIDER`, and Langfuse keys only when `TRACE_EXPORT_ENABLED=true`.
+`LLM_PROVIDER` is `disabled` by default, so no model runs until one is chosen. Provider credentials are needed only for the selected one, and Langfuse keys only when `TRACE_EXPORT_ENABLED=true`.
 
 The database split is intentional:
 

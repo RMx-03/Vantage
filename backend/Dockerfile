@@ -1,5 +1,10 @@
 FROM python:3.12-slim
 
+# Heroku's release phase uses curl to send the migration output to `heroku releases:output`.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 
 COPY --from=ghcr.io/astral-sh/uv:0.11.2 /uv /uvx /bin/
