@@ -38,7 +38,9 @@ function useMainScroll() {
     if (samePage) positions.current.set(key, el.scrollTop);
     else el.scrollTop = navigationType === 'POP' ? (positions.current.get(key) ?? 0) : 0;
   }, [key, pathname, navigationType]);
-  return { ref: main, onScroll: () => positions.current.set(shown.current.key, main.current?.scrollTop ?? 0) };
+  const save = () => positions.current.set(shown.current.key, main.current?.scrollTop ?? 0);
+  // On a click too, before it can navigate: the browser reports a scroll a moment after it happens.
+  return { ref: main, onScroll: save, onClickCapture: save };
 }
 
 export default function Terminal() {
