@@ -1,5 +1,5 @@
-import { useState } from 'react';
 import { useDisplayPreference } from '../../../lib/displayPreferences';
+import { usePanel } from '../../../lib/usePanel';
 import type { ReportMode, ResearchRun } from '../../../types/research';
 import RunningPanel from '../RunningPanel';
 import ReceiptDrawer from './ReceiptDrawer';
@@ -16,7 +16,7 @@ const LAYOUTS = { A: WorkstationLayout, B: QuadrantsLayout, C: SnapshotSheetLayo
 
 /**
  * The flagged research report: header strip, then the panels in a layout. Selection and the
- * Receipt drawer live here, above the layout, so a mode switch (or a resize) keeps them.
+ * Receipt drawer are held here, above the layout, so a mode switch (or a resize) keeps them.
  */
 export default function ResearchReport({
   run,
@@ -38,20 +38,21 @@ export default function ResearchReport({
   /** The header's mode buttons call this; the caller keeps the choice for the session. */
   onModeChange?: (mode: ReportMode) => void;
 }) {
-  const selection = useReportSelection(run);
-  const [receiptOpen, setReceiptOpen] = useState(false);
+  const receipt = usePanel('receipt');
   const fits = useFitsViewport();
   // The saved mode follows Settings live; a session choice lives above, as this remounts per run.
   const savedMode = useDisplayPreference('mode');
   const effectiveMode = fits ? (mode ?? savedMode) : 'D';
   const Layout = LAYOUTS[effectiveMode];
+  // Only A and C have a Sources tab for a citation to switch to.
+  const selection = useReportSelection(run, effectiveMode === 'A' || effectiveMode === 'C');
 
   return (
     <>
       <ReportHeaderStrip
         run={run}
         historical={historical}
-        onOpenReceipt={() => setReceiptOpen(true)}
+        onOpenReceipt={receipt.show}
         mode={effectiveMode}
         fits={fits}
         onModeChange={onModeChange}
@@ -64,7 +65,7 @@ export default function ResearchReport({
           <Layout run={run} previous={previousRun(run, history)} selection={selection} />
         )
       )}
-      <ReceiptDrawer run={run} open={receiptOpen} onClose={() => setReceiptOpen(false)} />
+      <ReceiptDrawer run={run} open={receipt.open} onClose={receipt.close} />
     </>
   );
 }

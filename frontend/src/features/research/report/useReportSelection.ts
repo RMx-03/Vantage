@@ -99,8 +99,12 @@ function writeSelection(params: URLSearchParams, s: ReportSelection): void {
   }
 }
 
-/** The report's selection, kept in the URL so it survives leaving the page, Back and reload. */
-export function useReportSelection(run: Pick<ResearchRun, 'reasons' | 'sources'>) {
+/**
+ * The report's selection, kept in the URL so it survives leaving the page, Back and reload.
+ * Where the layout has a Sources tab, a choice that switches to it is a Back step, so the user
+ * can return to the text it came from. Tabs and filters they pick themselves are not.
+ */
+export function useReportSelection(run: Pick<ResearchRun, 'reasons' | 'sources'>, hasSourcesTab = false) {
   const [params] = useSearchParams();
   const selection = useMemo(() => readSelection(params, run), [params, run]);
   const updateSearch = useUpdateSearch();
@@ -108,13 +112,18 @@ export function useReportSelection(run: Pick<ResearchRun, 'reasons' | 'sources'>
   const actions = useMemo(() => {
     // From the live URL, so two actions in one click (QuadrantsLayout) build on each other.
     const dispatch = (a: ReportSelectionAction) =>
-      updateSearch((p) => writeSelection(p, reportSelectionReducer(readSelection(p, run), a)));
+      updateSearch((p) => {
+        const before = readSelection(p, run);
+        const after = reportSelectionReducer(before, a);
+        writeSelection(p, after);
+        return hasSourcesTab && a.type !== 'setTab' && after.tab !== before.tab;
+      });
     return {
       selectReason: (code: string) => dispatch({ type: 'selectReason', code }),
       selectEvidence: (id: string, facts: EvidenceFacts) => dispatch({ type: 'selectEvidence', id, facts }),
       setFilter: (filter: string) => dispatch({ type: 'setFilter', filter }),
       setTab: (tab: string) => dispatch({ type: 'setTab', tab }),
     };
-  }, [updateSearch, run]);
+  }, [updateSearch, run, hasSourcesTab]);
   return { selection, ...actions };
 }

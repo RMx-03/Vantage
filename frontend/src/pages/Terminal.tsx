@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useState } from 'react';
-import { Outlet } from 'react-router-dom';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Outlet, useLocation, useNavigationType } from 'react-router-dom';
 import { useDisplayPreference } from '../lib/displayPreferences';
 import { reportModesEnabled } from '../lib/flags';
 import SideNav from '../components/nav/SideNav';
@@ -22,7 +22,26 @@ function DirectionTheme() {
   return null;
 }
 
+/** `main` scrolls, not the window: a page opens at its top, and Back or Forward where it was left. */
+function useMainScroll() {
+  const main = useRef<HTMLElement>(null);
+  const { key, pathname } = useLocation();
+  const navigationType = useNavigationType();
+  const positions = useRef(new Map<string, number>());
+  const shown = useRef({ key, pathname });
+  useLayoutEffect(() => {
+    const el = main.current;
+    if (!el || shown.current.key === key) return;
+    const samePage = shown.current.pathname === pathname;
+    shown.current = { key, pathname };
+    if (samePage) positions.current.set(key, el.scrollTop);
+    else el.scrollTop = navigationType === 'POP' ? (positions.current.get(key) ?? 0) : 0;
+  }, [key, pathname, navigationType]);
+  return { ref: main, onScroll: () => positions.current.set(shown.current.key, main.current?.scrollTop ?? 0) };
+}
+
 export default function Terminal() {
+  const mainScroll = useMainScroll();
   // Open sidebar or icon rail; a stored false means the rail.
   const [sidebarOpen, setSidebarOpen] = useState(() => {
     if (typeof window === 'undefined') return true;
@@ -61,7 +80,10 @@ export default function Terminal() {
         <SideNav collapsed={!sidebarOpen} onToggle={() => setSidebarOpen((prev) => !prev)} />
 
         {/* A report that fits the screen (data-report-fit) takes main's full height under the banner. */}
-        <main className="flex-1 overflow-y-auto [scrollbar-gutter:stable] w-full has-[[data-report-fit]]:flex has-[[data-report-fit]]:flex-col">
+        <main
+          {...mainScroll}
+          className="flex-1 overflow-y-auto [scrollbar-gutter:stable] w-full has-[[data-report-fit]]:flex has-[[data-report-fit]]:flex-col"
+        >
           <VerificationBanner />
           {/* One padding wherever the research bar shows, so it never moves when a report opens. */}
           <div className="py-6 md:py-8 has-[[data-workspace-bar]]:py-4 has-[[data-report-fit]]:flex-1 has-[[data-report-fit]]:min-h-0">

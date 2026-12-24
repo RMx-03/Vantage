@@ -16,7 +16,8 @@ import { Drawer } from '../../components/ui';
 import { lazy, Suspense } from 'react';
 import { reportModesEnabled } from '../../lib/flags';
 import { isReportMode } from '../../lib/displayPreferences';
-import { BLANK_ENTRY_RUN, CREATED_RUNS, LAST_RESEARCH_PATH as LAST_PATH, SESSION_REPORT_MODE } from '../../lib/tabState';
+import { CREATED_RUNS, LAST_RESEARCH_PATH as LAST_PATH, SESSION_REPORT_MODE, forgetLastRun } from '../../lib/tabState';
+import { usePanel } from '../../lib/usePanel';
 import { useNewResearch } from './useNewResearch';
 import { readSession, useSessionValue, writeSession } from '../../lib/sessionState';
 import ReportLoadBoundary from './report/ReportLoadBoundary';
@@ -59,27 +60,21 @@ export default function ResearchWorkspace() {
 function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
   const [symbolInput, setSymbolInput] = useState('');
   const { runId } = useParams<{ runId?: string }>();
-  // Every run page carries the search bar, so the bare research route has nothing a run page
-  // lacks: arriving there reopens the run this tab last showed (the Terminal link lands there).
-  // Decided on arrival only, so a run that lands later never pulls the user off this page, and
-  // rendered by this workspace, so a pending run and the session's choices survive the hop.
-  // A bare page shown blank marks its own history entry (state.blank), so Back, Forward and
-  // reload show it blank again, unless a run started there landed after the user left: Back
-  // then opens that run. Unmarked arrivals (the Terminal link, a new tab) redirect.
+  // The bare route is home. Arriving there from outside research (Terminal from Settings or the
+  // Workbench) reopens the run this tab left open; from a run it shows home. So the target is
+  // decided once, as this workspace mounts, and rendered by it, so that a pending run and the
+  // session's choices survive the hop. Home marks its own history entry (state.blank): Back,
+  // Forward and reload onto it always show home.
   const { pathname, search, state: navState, key: locationKey } = useLocation();
-  const entryState = navState as { focusSearch?: boolean; blank?: boolean } | null;
+  const entryState = navState as { focusSearch?: boolean; blank?: boolean; panel?: string } | null;
   const blankRequested = entryState?.focusSearch === true;
-  const arrivalTarget = () => {
-    if (entryState?.blank) {
-      const started = readSession<{ key: string; path: string }>(BLANK_ENTRY_RUN, ownerId);
-      return started?.key === locationKey ? started.path : undefined;
-    }
+  const [redirectTo, setRedirectTo] = useState(() => {
+    if (runId || entryState?.blank) return undefined;
     const path = readSession<string>(LAST_PATH, ownerId);
     return path?.startsWith('/app/research/') ? path : undefined;
-  };
-  const [redirectTo, setRedirectTo] = useState(() => (runId ? undefined : arrivalTarget()));
+  });
   const createdRuns = useSessionValue<string[]>(CREATED_RUNS, ownerId);
-  const [showHistory, setShowHistory] = useState(false);
+  const historyPanel = usePanel('history');
   // The header's mode choice: it outlives each run's report and the page in this tab, is
   // never saved, and gives way when Settings in this tab saves a mode.
   const storedMode = useSessionValue<ReportMode>(SESSION_REPORT_MODE, ownerId);
@@ -89,14 +84,19 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
   const navigate = useNavigate();
   const { signOut, sessionEpoch } = useAuth();
   const mountedRef = useRef(true);
-  // The marked blank entry a run was started from, if any (see arrivalTarget).
-  const runOrigin = useRef<{ blankKey?: string }>({});
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
     };
   }, []);
+
+  // Where the user is when a run lands, which can be long after the render that started it.
+  const panelOpen = Boolean(entryState?.panel);
+  const hereRef = useRef({ pathname, panelOpen });
+  useEffect(() => {
+    hereRef.current = { pathname, panelOpen };
+  }, [pathname, panelOpen]);
 
   const [prevPathname, setPrevPathname] = useState(pathname);
   const [prevLocationKey, setPrevLocationKey] = useState(locationKey);
@@ -182,26 +182,28 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
 
   const mutation = useMutation({
     mutationFn: (sym: string) => createResearchRun(sym),
-    onMutate: () => sessionEpoch(),
-    onSuccess: (data, _symbol, startEpoch) => {
+    onMutate: () => ({ epoch: sessionEpoch(), startedOn: pathname }),
+    onSuccess: (data, _symbol, { epoch, startedOn }) => {
       // Asked of the auth provider, not of this page: a run that lands after the user left the
       // page is still theirs and is kept; one that lands after any owner change (a switch, or a
       // sign-out and back in) belongs to a session that is gone.
-      if (sessionEpoch() !== startEpoch) return;
+      if (sessionEpoch() !== epoch) return;
 
       const created = readSession<string[]>(CREATED_RUNS, ownerId) ?? [];
       writeSession(CREATED_RUNS, ownerId, [data.run_id, ...created].slice(0, 50));
       queryClient.setQueryData(['research-run', ownerId, data.run_id], data);
       queryClient.invalidateQueries({ queryKey: ['research-runs', ownerId] });
-      writeSession(LAST_PATH, ownerId, `/app/research/${data.run_id}`);
-      // From a run, push so Back returns to it. From the bare route, replace: the run takes the
-      // place of the search it was started from.
-      if (mountedRef.current) navigate(`/app/research/${data.run_id}`, { replace: !runId });
-      else if (runOrigin.current.blankKey) {
-        writeSession(BLANK_ENTRY_RUN, ownerId, { key: runOrigin.current.blankKey, path: `/app/research/${data.run_id}` });
+      // Opened only where it was started: a user who moved on finds it in their symbols (the
+      // legacy page has none, so there it always opens). Back returns to the page it was started
+      // from: an entry of its own, or that of a panel open over the page.
+      const here = hereRef.current;
+      if (mountedRef.current && (here.pathname === startedOn || !reportModesEnabled())) {
+        navigate(`/app/research/${data.run_id}`, { replace: here.panelOpen });
       }
     },
   });
+  // The page a run was started from gives way to its progress; any other page stays as it is.
+  const starting = mutation.isPending && mutation.context?.startedOn === pathname;
 
   // New research and Start fresh (research bar, sidebar or Settings) arrive with an empty search;
   // Back or Forward to that page keep whatever was typed since.
@@ -211,31 +213,31 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
   }
   if (prevPathname !== pathname) {
     setPrevPathname(pathname);
-    setRedirectTo(runId ? undefined : arrivalTarget());
-    setShowHistory(false);
+    setRedirectTo(undefined);
     if (mutation.isError) {
       mutation.reset();
     }
   }
 
-  const shownBlank = !runId && !redirectTo && !entryState?.blank;
+  const atHome = !runId && !redirectTo;
   useEffect(() => {
-    if (shownBlank) navigate(`${pathname}${search}`, { replace: true, state: { ...entryState, blank: true } });
-  }, [shownBlank, navigate, pathname, search, entryState]);
-  const startRun = (symbol: string) => {
-    runOrigin.current = { blankKey: !runId && entryState?.blank ? locationKey : undefined };
-    mutation.mutate(symbol);
-  };
+    if (atHome) forgetLastRun(ownerId);
+  }, [atHome, ownerId]);
+  // The mark replaces focusSearch, so coming back to this entry never takes the focus again.
+  const unmarked = atHome && !entryState?.blank;
+  useEffect(() => {
+    if (unmarked) navigate(`${pathname}${search}`, { replace: true, state: { blank: true } });
+  }, [unmarked, navigate, pathname, search]);
 
   const handleSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!isValidSymbol || mutation.isPending) return;
-    startRun(normalizedSymbol);
+    mutation.mutate(normalizedSymbol);
   };
 
   const handleRetry = () => {
     if (mutation.variables) {
-      startRun(mutation.variables);
+      mutation.mutate(mutation.variables);
     }
   };
 
@@ -289,14 +291,14 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
           submitting={mutation.isPending}
           valid={isValidSymbol}
           inputRef={searchRef}
-          onViewHistory={() => setShowHistory(!showHistory)}
-          onNewResearch={runId ? startNewResearch : undefined}
+          onViewHistory={historyPanel.show}
+          onSymbols={runId ? () => shellRef.current?.focus({ preventScroll: true }) : undefined}
         />
         {/* Keyed on the route, not the loaded run, so opening a run never flashes the symbols. */}
         {!runId && (
           <>
             {newRunState}
-            {!mutation.isPending && (
+            {!starting && (
               <SymbolBoard
                 runs={allRuns}
                 loading={isHistoryLoading}
@@ -318,7 +320,7 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
               <FlaggedReport
                 report={
                   // Hidden while a new run starts, so one status speaks at a time.
-                  selectedRun && !showRouteRunError && !mutation.isPending
+                  selectedRun && !showRouteRunError && !starting
                     ? {
                         run: selectedRun,
                         history: allRuns,
@@ -354,8 +356,8 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
             </Suspense>
           </ReportLoadBoundary>
         )}
-        <Drawer open={showHistory} onClose={() => setShowHistory(false)} title="Research History">
-          <ResearchHistory onNavigate={() => setShowHistory(false)} />
+        <Drawer open={historyPanel.open} onClose={historyPanel.close} title="Research History">
+          <ResearchHistory onClose={historyPanel.close} />
         </Drawer>
       </div>
     );
@@ -385,10 +387,10 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
             )}
             <button
               type="button"
-              onClick={() => setShowHistory(!showHistory)}
+              onClick={historyPanel.show}
               className="px-4 py-2 text-xs font-label uppercase tracking-widest border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:border-outline transition-colors flex items-center gap-2"
             >
-              <span>{showHistory ? 'Hide History' : 'View History'}</span>
+              <span>View History</span>
             </button>
           </div>
         </div>
@@ -486,8 +488,8 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
       <ResearchStatusStrip run={selectedRun} />
 
       {/* Slide-over History Drawer */}
-      <Drawer open={showHistory} onClose={() => setShowHistory(false)} title="Research History">
-        <ResearchHistory onNavigate={() => setShowHistory(false)} />
+      <Drawer open={historyPanel.open} onClose={historyPanel.close} title="Research History">
+        <ResearchHistory onClose={historyPanel.close} />
       </Drawer>
     </div>
   );

@@ -90,11 +90,11 @@ describe('resolveTab', () => {
 const NEWS_ID = 'finnhub-144155984';
 
 /** The hook inside a router at `url`, with the location it leaves behind. */
-function renderSelection(url = '/app/research/r1') {
+function renderSelection(url = '/app/research/r1', hasSourcesTab = false) {
   const wrapper = ({ children }: { children: ReactNode }) =>
     createElement(MemoryRouter, { initialEntries: ['/app/research', url], initialIndex: 1 }, children);
   return renderHook(
-    () => ({ ...useReportSelection(msReviewRunV3), location: useLocation(), navType: useNavigationType() }),
+    () => ({ ...useReportSelection(msReviewRunV3, hasSourcesTab), location: useLocation(), navType: useNavigationType() }),
     { wrapper },
   );
 }
@@ -137,6 +137,24 @@ describe('useReportSelection', () => {
     act(() => result.current.setTab('why'));
     act(() => result.current.setFilter('all'));
     expect(result.current.location.search).toBe('?chart=price');
+  });
+
+  it('makes only an automatic switch to an existing Sources tab a Back step', () => {
+    const jump = (hasSourcesTab: boolean) => {
+      const { result } = renderSelection('/app/research/r1', hasSourcesTab);
+      act(() => result.current.selectEvidence(NEWS_ID, news));
+      return result;
+    };
+    const { current } = jump(true);
+    expect(current.navType).toBe('PUSH');
+    expect(jump(false).current.navType).toBe('REPLACE');
+
+    // Already on Sources, or the user's own tab: nothing to come back from.
+    const own = renderSelection('/app/research/r1', true).result;
+    act(() => own.current.setTab('sources'));
+    expect(own.current.navType).toBe('REPLACE');
+    act(() => own.current.selectEvidence(NEWS_ID, news));
+    expect(own.current.navType).toBe('REPLACE');
   });
 
   it('applies the reducer rules through the url', () => {

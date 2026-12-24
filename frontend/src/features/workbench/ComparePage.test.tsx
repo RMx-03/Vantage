@@ -45,6 +45,14 @@ describe('ComparePage', () => {
     expect(api.getExperiment).not.toHaveBeenCalled();
   });
 
+  it('goes back to the Workbench with the same picks', async () => {
+    renderCompare('?ids=exp-1,exp-2');
+    expect(await screen.findByRole('link', { name: '← Workbench' })).toHaveAttribute(
+      'href',
+      '/app/workbench?pick=exp-1,exp-2'
+    );
+  });
+
   it('marks assumptions that differ and keeps the label visible', async () => {
     renderCompare('?ids=exp-1,exp-2');
     const table = await screen.findByRole('table', { name: /Assumptions/ });

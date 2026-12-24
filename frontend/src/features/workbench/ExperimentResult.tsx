@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   deleteExperiment,
   experimentPollInterval,
@@ -54,22 +54,36 @@ export default function ExperimentResult() {
   const done = () => void queryClient.invalidateQueries({ queryKey: ['experiments', ownerId] });
   const replay = useMutation({
     mutationFn: (id: string) => replayExperiment(id),
-    onSuccess: (next) => {
-      done();
-      navigate(`/app/workbench/${next.id}`);
-    },
+    onSuccess: done,
   });
   const remove = useMutation({
     mutationFn: (id: string) => deleteExperiment(id),
-    onSuccess: () => {
-      done();
-      navigate('/app/workbench');
-    },
+    onSuccess: done,
   });
   const exporter = useMutation({
     mutationFn: (format: ExportFormat) => exportExperiment(experimentId, format),
     onSuccess: ({ blob, filename }) => download(blob, filename),
   });
+
+  // Navigate from these, not from the hooks' onSuccess: they are skipped once the user has left the
+  // page, and `shownId` covers a move to another experiment, which keeps this component.
+  const shownId = useRef(experimentId);
+  useEffect(() => {
+    shownId.current = experimentId;
+  }, [experimentId]);
+  const onReplay = (id: string) =>
+    replay.mutate(id, {
+      onSuccess: (next) => {
+        if (shownId.current === id) navigate(`/app/workbench/${next.id}`);
+      },
+    });
+  const onDelete = (id: string) =>
+    remove.mutate(id, {
+      onSuccess: () => {
+        // Replaced, so Back never opens the deleted experiment.
+        if (shownId.current === id) navigate('/app/workbench', { replace: true });
+      },
+    });
 
   const experiment = query.data;
   if (query.isLoading) return <Shell><MicroLabel>Loading experiment…</MicroLabel></Shell>;
@@ -117,7 +131,7 @@ export default function ExperimentResult() {
             type="button"
             className={ACTION}
             disabled={replay.isPending}
-            onClick={() => replay.mutate(experiment.id)}
+            onClick={() => onReplay(experiment.id)}
           >
             Replay from saved inputs
           </button>
@@ -136,7 +150,7 @@ export default function ExperimentResult() {
               disabled={remove.isPending}
               onClick={() => {
                 if (window.confirm('Delete this experiment? This cannot be undone.'))
-                  remove.mutate(experiment.id);
+                  onDelete(experiment.id);
               }}
             >
               Delete
@@ -156,9 +170,14 @@ export default function ExperimentResult() {
 }
 
 function Shell({ children }: { children: ReactNode }) {
+  // The comparison picks on the list this was opened from.
+  const pick = (useLocation().state as { pick?: string | null } | null)?.pick;
   return (
     <div className="w-full max-w-5xl mx-auto px-4 md:px-6 flex flex-col gap-6">
-      <Link to="/app/workbench" className="text-xs font-label uppercase tracking-widest text-outline hover:text-on-surface">
+      <Link
+        to={pick ? `/app/workbench?pick=${pick}` : '/app/workbench'}
+        className="text-xs font-label uppercase tracking-widest text-outline hover:text-on-surface"
+      >
         ← Workbench
       </Link>
       {children}

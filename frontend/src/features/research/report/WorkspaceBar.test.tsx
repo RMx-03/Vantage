@@ -1,46 +1,54 @@
 import { useState } from 'react';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import WorkspaceBar from './WorkspaceBar';
 
 function Harness({
   onSubmit = vi.fn(),
   onViewHistory = vi.fn(),
-  onNewResearch = vi.fn(),
+  onSymbols,
   submitting = false,
 }: {
   onSubmit?: () => void;
   onViewHistory?: () => void;
-  onNewResearch?: () => void;
+  onSymbols?: () => void;
   submitting?: boolean;
 }) {
   const [value, setValue] = useState('');
   return (
-    <WorkspaceBar
-      value={value}
-      onChange={setValue}
-      onSubmit={(e) => {
-        e?.preventDefault();
-        onSubmit();
-      }}
-      recent={['MS', 'MSFT']}
-      onPickRecent={setValue}
-      submitting={submitting}
-      valid={/^[A-Z][A-Z0-9.]{0,9}$/.test(value.trim().toUpperCase())}
-      onViewHistory={onViewHistory}
-      onNewResearch={onNewResearch}
-    />
+    <MemoryRouter>
+      <WorkspaceBar
+        value={value}
+        onChange={setValue}
+        onSubmit={(e) => {
+          e?.preventDefault();
+          onSubmit();
+        }}
+        recent={['MS', 'MSFT']}
+        onPickRecent={setValue}
+        submitting={submitting}
+        valid={/^[A-Z][A-Z0-9.]{0,9}$/.test(value.trim().toUpperCase())}
+        onViewHistory={onViewHistory}
+        onSymbols={onSymbols}
+      />
+    </MemoryRouter>
   );
 }
 
 describe('WorkspaceBar', () => {
-  it('offers New research beside View History, outside the form submit', async () => {
-    const onNewResearch = vi.fn();
+  it('offers the way back to the symbols only away from home, outside the form submit', async () => {
+    const onSymbols = vi.fn();
     const onSubmit = vi.fn();
-    render(<Harness onNewResearch={onNewResearch} onSubmit={onSubmit} />);
-    await userEvent.click(screen.getByRole('button', { name: 'New research' }));
-    expect(onNewResearch).toHaveBeenCalledTimes(1);
+    const { unmount } = render(<Harness />);
+    expect(screen.queryByRole('link', { name: 'Symbols' })).toBeNull();
+    unmount();
+    render(<Harness onSymbols={onSymbols} onSubmit={onSubmit} />);
+    const link = screen.getByRole('link', { name: 'Symbols' });
+    expect(link).toHaveAttribute('href', '/app/research');
+    await userEvent.click(link);
+    expect(onSymbols).toHaveBeenCalledTimes(1);
     expect(onSubmit).not.toHaveBeenCalled();
   });
 

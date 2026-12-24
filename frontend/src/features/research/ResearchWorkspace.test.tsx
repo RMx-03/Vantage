@@ -403,15 +403,14 @@ describe('ResearchWorkspace', () => {
     expect(screen.getByRole('button', { name: /Retry research/i })).toBeVisible();
   });
 
-  it('toggles owner-scoped history without affecting the workspace', async () => {
+  it('opens and closes owner-scoped history without affecting the workspace', async () => {
     renderWorkspace();
-    expect(screen.queryByRole('heading', { name: /Research History/i })).not.toBeInTheDocument();
-
+    await userEvent.type(screen.getByLabelText(/US equity symbol/i), 'AA');
     await userEvent.click(screen.getByRole('button', { name: /View History/i }));
-    expect(await screen.findByRole('heading', { name: /Research History/i })).toBeVisible();
-
-    await userEvent.click(screen.getByRole('button', { name: /Hide History/i }));
+    expect(screen.getByRole('heading', { name: /Research History/i })).toBeVisible();
+    await userEvent.keyboard('{Escape}');
     expect(screen.queryByRole('heading', { name: /Research History/i })).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/US equity symbol/i)).toHaveValue('AA');
   });
 
   it('does not display fabricated latency or node counts', async () => {
@@ -648,10 +647,7 @@ describe('ResearchWorkspace', () => {
     await userEvent.click(screen.getByRole('button', { name: /Run research/i }));
 
     await waitFor(() =>
-      expect(mockNavigate).toHaveBeenCalledWith(
-        `/app/research/${informationalRun.run_id}`,
-        { replace: true }
-      )
+      expect(mockNavigate).toHaveBeenCalledWith(`/app/research/${informationalRun.run_id}`, { replace: false })
     );
   });
 });
@@ -1128,11 +1124,23 @@ describe('ResearchWorkspace across in-app navigation', () => {
     expect(screen.queryByText(/Enter a US equity symbol above/i)).not.toBeInTheDocument();
   });
 
-  it('keeps the open run when Terminal is clicked on it', async () => {
+  it('leaves the open run for home when Terminal is clicked, one Back step away', async () => {
     renderApp(`/app/research/${informationalRun.run_id}`);
     expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('link', { name: 'Terminal' }));
+    expect(await screen.findByText(/Enter a US equity symbol above/i)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
+  });
+
+  it('returns Back to home from a run started there', async () => {
+    vi.mocked(api.createResearchRun).mockResolvedValueOnce(informationalRun);
+    renderApp('/app/research');
+    await userEvent.type(screen.getByLabelText(/US equity symbol/i), 'AAPL');
+    await userEvent.click(screen.getByRole('button', { name: /Run research/i }));
+    expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByText(/Enter a US equity symbol above/i)).toBeInTheDocument();
   });
 
   it('does not mark a run created in this tab as historical after leaving it', async () => {
@@ -1182,9 +1190,9 @@ describe('ResearchWorkspace across in-app navigation', () => {
     );
     expect(queryClient.getQueryState(['research-runs', 'user-a'])?.isInvalidated).toBe(true);
 
+    // Terminal returns to the page that was left, home, and does not jump to the run.
     await userEvent.click(screen.getByRole('link', { name: 'Terminal' }));
-    expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
-    expect(screen.queryByText('Historical run result')).not.toBeInTheDocument();
+    expect(await screen.findByText(/Enter a US equity symbol above/i)).toBeInTheDocument();
   });
 
   it('refreshes History when a run left running has finished on return', async () => {
@@ -1202,22 +1210,41 @@ describe('ResearchWorkspace across in-app navigation', () => {
     );
   });
 
-  it('keeps a run being created when Terminal is clicked on the open run', async () => {
-    const runs: Record<string, ResearchRun> = {
-      [informationalRun.run_id]: informationalRun,
-      [informationalRunV3.run_id]: informationalRunV3,
-    };
-    vi.mocked(api.getResearchRun).mockImplementation(async (id) => runs[id]);
+  it('stays home, with the symbols on screen, when a run started on another page lands', async () => {
+    vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
+    vi.mocked(api.getResearchRun).mockResolvedValue(msReviewRunV3);
+    vi.mocked(api.listResearchRuns).mockResolvedValue({ items: [msReviewRunV3], next_cursor: null });
     const created = deferred<ResearchRun>();
     vi.mocked(api.createResearchRun).mockReturnValueOnce(created.promise);
-    renderApp(`/app/research/${informationalRun.run_id}`);
-    expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
+    renderApp(`/app/research/${msReviewRunV3.run_id}`);
+    expect(await screen.findByRole('heading', { level: 1, name: 'MS' })).toBeInTheDocument();
 
     await userEvent.type(screen.getByLabelText(/US equity symbol/i), 'MSFT');
     await userEvent.click(screen.getByRole('button', { name: /Run research/i }));
     await userEvent.click(screen.getByRole('link', { name: 'Terminal' }));
     expect(screen.getByText(/Running research analysis for MSFT/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Your symbols' })).toBeInTheDocument();
 
+    vi.mocked(api.listResearchRuns).mockResolvedValue({
+      items: [msftInformationalRunV3, msReviewRunV3],
+      next_cursor: null,
+    });
+    await act(async () => created.resolve(msftInformationalRunV3));
+    expect(await screen.findByRole('link', { name: 'MSFT' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Your symbols' })).toBeInTheDocument();
+    vi.unstubAllEnvs();
+  });
+
+  it('opens a run started on another page on the legacy report, which has no symbols to show it', async () => {
+    const created = deferred<ResearchRun>();
+    vi.mocked(api.createResearchRun).mockReturnValueOnce(created.promise);
+    renderApp(`/app/research/${informationalRun.run_id}`);
+    expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText(/US equity symbol/i), 'MSFT');
+    await userEvent.click(screen.getByRole('button', { name: /Run research/i }));
+    await userEvent.click(screen.getByRole('link', { name: 'Terminal' }));
+
+    vi.mocked(api.getResearchRun).mockResolvedValue(informationalRunV3);
     await act(async () => created.resolve(informationalRunV3));
     expect(await screen.findByText(informationalRunV3.summary!)).toBeInTheDocument();
   });
@@ -1261,9 +1288,7 @@ describe('ResearchWorkspace across in-app navigation', () => {
     expect(queryClient.getQueryData(['research-run', 'user-a', informationalRun.run_id])).toBeUndefined();
     expect(readSession('created-runs', 'user-a')).toBeUndefined();
     expect(readSession('last-research-path', 'user-a')).toBeUndefined();
-    expect(mockNavigate).not.toHaveBeenCalledWith(`/app/research/${informationalRun.run_id}`, {
-      replace: true,
-    });
+    expect(mockNavigate).not.toHaveBeenCalledWith(`/app/research/${informationalRun.run_id}`, expect.anything());
   });
 
   it('ignores a run another owner opened in this tab', async () => {
@@ -1323,11 +1348,7 @@ describe('ResearchWorkspace New research', () => {
   }
   const blank = /Enter a US equity symbol above/i;
 
-  it.each([
-    ['legacy', 'false'],
-    ['flagged', 'true'],
-  ])('opens a blank, focused search from a run on the %s report, and Terminal stays there', async (_name, flag) => {
-    vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', flag);
+  it('opens a blank, focused search from a run, and Terminal stays there', async () => {
     renderApp(`/app/research/${informationalRun.run_id}`);
     await userEvent.click(await screen.findByRole('button', { name: 'New research' }));
     expect(await screen.findByText(blank)).toBeInTheDocument();
@@ -1399,7 +1420,7 @@ describe('ResearchWorkspace New research', () => {
     expect(await screen.findByText(blank)).toBeInTheDocument();
   });
 
-  it('opens a run started on the blank search when Back returns there after leaving before it was created', async () => {
+  it('stays home when Back returns there after leaving before a run started there was created', async () => {
     const pendingRun = deferred<typeof informationalRun>();
     vi.mocked(api.createResearchRun).mockReturnValueOnce(pendingRun.promise);
     renderApp('/app/workbench');
@@ -1410,8 +1431,18 @@ describe('ResearchWorkspace New research', () => {
     expect(screen.getByText('Workbench page')).toBeInTheDocument();
     await act(async () => pendingRun.resolve({ ...informationalRun, run_id: 'created-run' }));
     await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByText(blank)).toBeInTheDocument();
+  });
+
+  it('leaves the focus alone when Back returns to a New research entry', async () => {
+    renderApp(`/app/research/${informationalRun.run_id}`);
+    await userEvent.click(await screen.findByRole('link', { name: 'Sidebar New research' }));
+    expect(screen.getByLabelText(/US equity symbol/i)).toHaveFocus();
+    await userEvent.click(screen.getByRole('link', { name: 'Other run' }));
     expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
-    expect(api.getResearchRun).toHaveBeenLastCalledWith('created-run');
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByText(blank)).toBeInTheDocument();
+    expect(screen.getByLabelText(/US equity symbol/i)).not.toHaveFocus();
   });
 
   it('keeps the blank search blank when Forward returns to it', async () => {

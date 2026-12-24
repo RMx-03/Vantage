@@ -518,11 +518,11 @@ test.describe('Settings › Display (report-modes flag on)', () => {
 test.describe('Research report, in-app navigation (report-modes flag on)', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('keeps the open run, a pending run and the session mode across Terminal, Back and the sidebar', async ({
+  test('keeps the open run and the session mode across a new run, Back and the sidebar', async ({
     page,
   }) => {
     await installFinishedRuns(page);
-    // Creating MSFT waits until the test releases it, so Terminal can be clicked while it is pending.
+    // Creating MSFT waits until the test releases it, so its progress can be seen.
     let release = () => {};
     const gate = new Promise<void>((resolve) => (release = resolve));
     await page.route('**/api/v1/research-runs', async (route) => {
@@ -539,11 +539,6 @@ test.describe('Research report, in-app navigation (report-modes flag on)', () =>
 
     await page.getByLabel(/US equity symbol/i).fill('MSFT');
     await page.getByRole('button', { name: /Run research/i }).click();
-    await expect(page.getByText(/Running research analysis for MSFT/)).toBeVisible();
-
-    // Terminal on the open run keeps it, and keeps the run being created.
-    await page.getByRole('link', { name: 'Terminal', exact: true }).click();
-    await expect(page).toHaveURL(msUrl);
     await expect(page.getByText(/Running research analysis for MSFT/)).toBeVisible();
 
     release();
@@ -762,4 +757,189 @@ test.describe('Sidebar shell (report-modes flag on)', () => {
     await bottom.getByRole('link', { name: 'Settings' }).click();
     await expect(page.getByRole('main').getByRole('button', { name: /Terminate Session/i })).toBeVisible();
   });
+});
+
+for (const [device, width, height] of [
+  ['desktop', 1440, 900],
+  ['phone', 390, 844],
+] as const) {
+  test.describe(`Ways back on ${device} (report-modes flag on)`, () => {
+    test.use({ viewport: { width, height } });
+
+    const home = (page: Page) => page.getByRole('heading', { level: 1, name: 'Your symbols' });
+    const report = (page: Page, symbol: string) => page.getByRole('heading', { level: 1, name: symbol, exact: true });
+    const terminal = (page: Page) => page.getByRole('link', { name: 'Terminal', exact: true });
+
+    /** Settings, then the home page through Terminal, then the MSFT run from its row. */
+    async function openFromHome(page: Page) {
+      await installFinishedRuns(page);
+      await page.goto('/app/settings/profile');
+      await terminal(page).click();
+      await page.getByRole('link', { name: 'MSFT', exact: true }).click();
+      await expect(report(page, 'MSFT')).toBeVisible({ timeout: 15_000 });
+    }
+
+    test('Terminal and ← Symbols leave a run for the symbols, and each is one Back step', async ({ page }) => {
+      await openFromHome(page);
+      await terminal(page).click();
+      await expect(home(page)).toBeVisible();
+      await page.goBack();
+      await expect(report(page, 'MSFT')).toBeVisible();
+      await page.getByRole('link', { name: 'Symbols', exact: true }).click();
+      await expect(home(page)).toBeVisible();
+
+      // Leaving research from the symbols and returning shows the symbols; from a run, the run.
+      await page.getByRole('link', { name: 'Settings', exact: true }).click();
+      await terminal(page).click();
+      await expect(home(page)).toBeVisible();
+      await page.getByRole('link', { name: 'MSFT', exact: true }).click();
+      await expect(report(page, 'MSFT')).toBeVisible();
+      await page.getByRole('link', { name: 'Settings', exact: true }).click();
+      await terminal(page).click();
+      await expect(report(page, 'MSFT')).toBeVisible();
+    });
+
+    test('Back from a run started on the symbols returns to them', async ({ page }) => {
+      await installFinishedRuns(page);
+      await page.route('**/api/v1/research-runs', (route) =>
+        route.request().method() === 'POST' ? route.fulfill({ status: 202, json: msReviewRunV3 }) : route.fallback(),
+      );
+      await page.goto('/app/settings/profile');
+      await terminal(page).click();
+      await page.getByLabel(/US equity symbol/i).fill('MS');
+      await page.getByLabel(/US equity symbol/i).press('Enter');
+      await expect(report(page, 'MS')).toBeVisible({ timeout: 15_000 });
+      await page.goBack();
+      await expect(home(page)).toBeVisible();
+      await page.goBack();
+      await expect(page).toHaveURL(/\/app\/settings\/profile$/);
+    });
+
+    test('Back closes History and the Receipt before it leaves the run', async ({ page }) => {
+      await openFromHome(page);
+      for (const [button, panel] of [
+        ['View History', 'Research History'],
+        ['Receipt', 'Run receipt'],
+      ]) {
+        const dialog = page.getByRole('dialog', { name: panel });
+        await page.getByRole('button', { name: button }).click();
+        await expect(dialog).toBeVisible();
+        await page.goBack();
+        await expect(dialog).toHaveCount(0);
+        await expect(report(page, 'MSFT')).toBeVisible();
+
+        // Two quick presses of the close control still leave the run open.
+        await page.getByRole('button', { name: button }).click();
+        await page.getByRole('button', { name: `Close ${panel.toLowerCase()}` }).dblclick();
+        await expect(dialog).toHaveCount(0);
+        await expect(report(page, 'MSFT')).toBeVisible();
+      }
+
+      // A run opened from History is one step from the run before it, with no drawer between.
+      await page.getByRole('button', { name: 'View History' }).click();
+      await page.getByRole('dialog').getByRole('link', { name: /^MS -/ }).click();
+      await expect(report(page, 'MS')).toBeVisible();
+      await page.goBack();
+      await expect(report(page, 'MSFT')).toBeVisible();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await page.goBack();
+      await expect(home(page)).toBeVisible();
+    });
+
+    test('a double click in History opens the run and stays there', async ({ page }) => {
+      await openFromHome(page);
+      await page.getByRole('button', { name: 'View History' }).click();
+      await page.getByRole('dialog').getByRole('link', { name: /^MS -/ }).dblclick();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(report(page, 'MS')).toBeVisible();
+      await page.goBack();
+      await expect(report(page, 'MSFT')).toBeVisible();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+
+      // Back closes the drawer; a click while it slides away does not leave the page.
+      await page.getByRole('button', { name: 'View History' }).click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await page.evaluate(async () => {
+        const backdrop = document.querySelector<HTMLElement>('[data-testid="drawer-backdrop"]')!;
+        history.back();
+        await new Promise((done) => setTimeout(done, 60));
+        backdrop.click();
+      });
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(report(page, 'MSFT')).toBeVisible();
+    });
+
+    test('a run that lands under an open drawer leaves no drawer behind Back', async ({ page }) => {
+      await installFinishedRuns(page);
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      await page.route('**/api/v1/research-runs', async (route) => {
+        if (route.request().method() !== 'POST') return route.fallback();
+        await gate;
+        await route.fulfill({ status: 202, json: msReviewRunV3 });
+      });
+      await page.goto('/app/research');
+      await page.getByLabel(/US equity symbol/i).fill('MS');
+      await page.getByLabel(/US equity symbol/i).press('Enter');
+      await page.getByRole('button', { name: 'View History' }).click();
+      const dialog = page.getByRole('dialog');
+      await expect(dialog).toBeVisible();
+      // The drawer covers the whole window, the phone's bottom bar included.
+      expect(
+        await page.evaluate(() => {
+          const at = document.elementFromPoint(innerWidth / 2, innerHeight - 20);
+          return Boolean(at?.closest('[role="dialog"], [data-testid="drawer-backdrop"]'));
+        }),
+      ).toBe(true);
+      release();
+      await expect(report(page, 'MS')).toBeVisible({ timeout: 15_000 });
+      await page.goBack();
+      await expect(home(page)).toBeVisible();
+      await expect(dialog).toHaveCount(0);
+    });
+
+    test('a run that cannot be loaded still offers the symbols', async ({ page }) => {
+      await installFinishedRuns(page);
+      await page.route('**/api/v1/research-runs/missing', (route) =>
+        route.fulfill({ status: 404, json: { detail: { code: 'NOT_FOUND', message: 'Run not found.', retryable: false } } }),
+      );
+      await page.goto('/app/research/missing');
+      await expect(page.getByText('Failed to load research run.')).toBeVisible({ timeout: 30_000 });
+      await page.getByRole('link', { name: 'Symbols', exact: true }).click();
+      await expect(home(page)).toBeVisible();
+    });
+
+    test('a run opens at its top, and Back returns to the place left', async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 700 });
+      await openFromHome(page);
+      const main = page.getByRole('main');
+      const top = () => main.evaluate((el) => el.scrollTop);
+      await main.evaluate((el) => el.scrollTo(0, 600));
+      await expect.poll(top).toBe(600);
+      await page.getByRole('button', { name: 'View History' }).evaluate((el: HTMLElement) => el.click());
+      await page.getByRole('dialog').getByRole('link', { name: /^MS -/ }).click();
+      await expect(report(page, 'MS')).toBeVisible();
+      await expect.poll(top).toBe(0);
+      await page.goBack();
+      await expect(report(page, 'MSFT')).toBeVisible();
+      await expect.poll(top).toBe(600);
+    });
+  });
+}
+
+test('Back from a cited source returns to the text that cited it (report-modes flag on)', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await installFinishedRuns(page);
+  await page.goto('/app/research');
+  await page.getByRole('link', { name: 'MS', exact: true }).click();
+  const tab = (name: RegExp) => page.getByRole('tab', { name });
+  await expect(tab(/^AI/)).toHaveAttribute('aria-selected', 'true', { timeout: 15_000 });
+  await page.getByRole('tabpanel').getByRole('button', { name: /#\d+/ }).first().click();
+  await expect(tab(/^Sources/)).toHaveAttribute('aria-selected', 'true');
+  await page.goBack();
+  await expect(tab(/^AI/)).toHaveAttribute('aria-selected', 'true');
+  // A tab the user picks is not a Back step.
+  await tab(/^Sources/).click();
+  await page.goBack();
+  await expect(page.getByRole('heading', { level: 1, name: 'Your symbols' })).toBeVisible();
 });

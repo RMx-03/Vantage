@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as api from '../../api/experiments';
 import { succeeded } from '../../test/experimentFixtures';
@@ -9,12 +9,18 @@ import type { Experiment } from '../../types/experiments';
 import { SURVIVORSHIP_LABEL } from '../../types/experiments';
 import ExperimentResult from './ExperimentResult';
 
-function renderResult(experiment: Experiment) {
+function BackButton() {
+  const navigate = useNavigate();
+  return <button onClick={() => navigate(-1)}>Browser back</button>;
+}
+
+function renderResult(experiment: Experiment, state?: object) {
   vi.spyOn(api, 'getExperiment').mockResolvedValue(experiment);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[`/app/workbench/${experiment.id}`]}>
+      <MemoryRouter initialEntries={['/app/workbench/exp-before', { pathname: `/app/workbench/${experiment.id}`, state }]}>
+        <BackButton />
         <Routes>
           <Route path="/app/workbench/:experimentId" element={<ExperimentResult />} />
           <Route path="/app/workbench" element={<span>workbench home</span>} />
@@ -148,6 +154,44 @@ describe('ExperimentResult', () => {
   it('polls while running and offers a manual check', async () => {
     renderResult({ ...succeeded, status: 'running', research_status: null, result: null });
     expect(await screen.findByText(/Simulation running/)).toBeVisible();
+  });
+
+  it('goes back to the Workbench with the picks it was opened under', async () => {
+    renderResult(succeeded, { pick: 'exp-1,exp-2' });
+    await screen.findByRole('button', { name: /Replay/ });
+    expect(screen.getByRole('link', { name: '← Workbench' })).toHaveAttribute(
+      'href',
+      '/app/workbench?pick=exp-1,exp-2'
+    );
+  });
+
+  it('leaves no way Back to a deleted experiment', async () => {
+    vi.spyOn(api, 'deleteExperiment').mockResolvedValue(undefined);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderResult(succeeded);
+    await userEvent.click(await screen.findByRole('button', { name: /Delete/ }));
+    expect(await screen.findByText('workbench home')).toBeVisible();
+    vi.mocked(api.getExperiment).mockClear();
+    await userEvent.click(screen.getByRole('button', { name: 'Browser back' }));
+    await waitFor(() => expect(api.getExperiment).toHaveBeenCalledWith('exp-before'));
+    expect(api.getExperiment).not.toHaveBeenCalledWith('exp-1');
+  });
+
+  it.each([
+    ['Delete', 'deleteExperiment'],
+    ['Replay', 'replayExperiment'],
+  ] as const)('leaves the user where they went while %s was finishing', async (button, call) => {
+    let finish!: (value: Experiment & undefined) => void;
+    vi.spyOn(api, call).mockReturnValue(new Promise<never>((resolve) => (finish = resolve as typeof finish)));
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderResult(succeeded);
+    await userEvent.click(await screen.findByRole('button', { name: new RegExp(button) }));
+    await userEvent.click(screen.getByRole('button', { name: 'Browser back' }));
+    await waitFor(() => expect(api.getExperiment).toHaveBeenCalledWith('exp-before'));
+    vi.mocked(api.getExperiment).mockClear();
+    await act(async () => finish({ ...succeeded, id: 'exp-2' } as Experiment & undefined));
+    expect(screen.queryByText('workbench home')).toBeNull();
+    expect(api.getExperiment).not.toHaveBeenCalledWith('exp-2');
   });
 
   it('replays into a new experiment', async () => {

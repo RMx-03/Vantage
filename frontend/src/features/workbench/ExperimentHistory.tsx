@@ -68,6 +68,7 @@ export default function ExperimentHistory() {
             />
             <Link
               to={`/app/workbench/${item.id}`}
+              state={{ pick: params.get('pick') }}
               className="flex flex-1 flex-col gap-2 border border-outline-variant bg-surface-container-low p-3 hover:border-outline hover:bg-surface-container"
             >
               <span className="text-sm text-on-surface font-body">{item.question}</span>
