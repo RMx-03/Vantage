@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import Terminal from './Terminal';
 
 vi.mock('../context/AuthContext', () => ({
@@ -97,5 +97,42 @@ describe('Terminal shell', () => {
     localStorage.setItem('vantage:sidebar-open', 'false');
     renderTerminal('/app/research', new QueryClient());
     expect(screen.getByRole('button', { name: 'Expand sidebar' })).toHaveAttribute('aria-expanded', 'false');
+  });
+});
+
+describe('Terminal scroll place', () => {
+  it.each([
+    ['a link', ['Pick another page']],
+    ['a panel', ['Open panel', 'Replace with another page']],
+  ])('returns to the place left when %s is clicked before the scroll is reported', async (_name, clicks) => {
+    function Page() {
+      const navigate = useNavigate();
+      return (
+        <>
+          <button onClick={() => navigate('?panel=history')}>Open panel</button>
+          <button onClick={() => navigate('/app/b')}>Pick another page</button>
+          <button onClick={() => navigate('/app/b', { replace: true })}>Replace with another page</button>
+          <button onClick={() => navigate(-1)}>Go back</button>
+        </>
+      );
+    }
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={['/app/a']}>
+          <Routes>
+            <Route path="/app" element={<Terminal />}>
+              <Route path=":page" element={<Page />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const main = screen.getByRole('main');
+    // jsdom fires no scroll event here, like a browser that has not reported the scroll yet.
+    main.scrollTop = 600;
+    for (const name of clicks) await userEvent.click(screen.getByRole('button', { name }));
+    expect(main.scrollTop).toBe(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Go back' }));
+    expect(main.scrollTop).toBe(600);
   });
 });
