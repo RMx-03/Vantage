@@ -69,6 +69,12 @@ afterEach(() => {
 });
 
 describe('NewExperimentPage', () => {
+  it('has a way back, and no link to itself', () => {
+    renderPage();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /New experiment|Continue draft/ })).toBeNull();
+  });
+
   it('names the hold template without trade words, and shows the survivorship label', () => {
     renderPage();
     expect(screen.getByRole('option', { name: /Equal-weight hold/ })).toBeInTheDocument();

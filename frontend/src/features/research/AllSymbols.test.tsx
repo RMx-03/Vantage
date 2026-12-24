@@ -34,7 +34,7 @@ function Where() {
     <>
       <p data-testid="url">{pathname + search}</p>
       <button type="button" onClick={() => navigate(-1)}>
-        Back
+        Browser back
       </button>
     </>
   );
@@ -138,7 +138,7 @@ describe('AllSymbols', () => {
     await userEvent.click(screen.getByRole('link', { name: left[40]! }));
     expect(screen.getByTestId('url')).toHaveTextContent(`/app/research/run-${left[40]}`);
     expect(onOpened).toHaveBeenCalledOnce();
-    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Browser back' }));
     expect(filter()).toHaveValue('s');
     expect(listed()).toEqual(left);
   });

@@ -53,6 +53,11 @@ describe('ComparePage', () => {
     );
   });
 
+  it('offers a new experiment, as every Workbench page does', () => {
+    renderCompare('?ids=exp-1,exp-2');
+    expect(screen.getByRole('link', { name: 'New experiment' })).toHaveAttribute('href', '/app/workbench/new');
+  });
+
   it('marks assumptions that differ and keeps the label visible', async () => {
     renderCompare('?ids=exp-1,exp-2');
     const table = await screen.findByRole('table', { name: /Assumptions/ });

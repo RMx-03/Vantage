@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Outlet, useLocation, useNavigationType } from 'react-router-dom';
 import { useDisplayPreference } from '../lib/displayPreferences';
 import { reportModesEnabled } from '../lib/flags';
+import { historyIndex } from '../lib/historyIndex';
 import SideNav from '../components/nav/SideNav';
 import BottomNav from '../components/nav/BottomNav';
 import VerificationBanner from '../components/VerificationBanner';
@@ -42,6 +43,8 @@ function useMainScroll() {
 
 export default function Terminal() {
   const mainScroll = useMainScroll();
+  // A page's Back button never goes further back than this.
+  const [enteredAt] = useState(historyIndex);
   // Open sidebar or icon rail; a stored false means the rail.
   const [sidebarOpen, setSidebarOpen] = useState(() => {
     if (typeof window === 'undefined') return true;
@@ -88,7 +91,7 @@ export default function Terminal() {
           <VerificationBanner />
           {/* One padding for every page, so the path at its top never moves. */}
           <div className="py-4 has-[[data-report-fit]]:flex-1 has-[[data-report-fit]]:min-h-0 has-[[data-home-fit]]:flex-1 has-[[data-home-fit]]:min-h-[36rem]">
-            <Outlet />
+            <Outlet context={enteredAt} />
           </div>
         </main>
       </div>

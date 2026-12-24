@@ -888,7 +888,11 @@ describe('ResearchWorkspace report modes flag', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'MSFT' })).toBeInTheDocument();
     expect(document.body).not.toHaveFocus();
     await userEvent.tab();
+    expect(screen.getByRole('button', { name: 'Back' })).toHaveFocus();
+    await userEvent.tab();
     expect(screen.getByRole('link', { name: 'Research' })).toHaveFocus();
+    await userEvent.tab();
+    expect(screen.getByRole('link', { name: 'New research' })).toHaveFocus();
     await userEvent.tab();
     expect(screen.getByLabelText('Ticker or company')).toHaveFocus();
   });
@@ -903,6 +907,34 @@ describe('ResearchWorkspace report modes flag', () => {
     expect(await screen.findByRole('heading', { name: 'Your symbols' })).toBeInTheDocument();
     expect(within(path).queryByRole('link')).toBeNull();
     expect(within(path).getByText('Research')).toHaveAttribute('aria-current', 'page');
+    expect(document.body).not.toHaveFocus();
+  });
+
+  it('offers New research on every page: an empty search with the keyboard in it, and the run one Back away', async () => {
+    vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
+    openRun();
+    const input = screen.getByLabelText('Ticker or company');
+    await screen.findByRole('region', { name: 'Metrics' });
+    await userEvent.type(input, 'AA');
+    await userEvent.click(screen.getByRole('link', { name: 'New research' }));
+    expect(await screen.findByRole('heading', { name: 'Your symbols' })).toBeInTheDocument();
+    expect(input).toHaveValue('');
+    expect(input).toHaveFocus();
+
+    // On the home page it does the same, in place.
+    await userEvent.type(input, 'BB');
+    await userEvent.click(screen.getByRole('link', { name: 'New research' }));
+    expect(input).toHaveValue('');
+    expect(input).toHaveFocus();
+    expect(api.createResearchRun).not.toHaveBeenCalled();
+  });
+
+  it('takes Back to the page above when the run was opened directly, with the keyboard on the page', async () => {
+    vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
+    openRun();
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByRole('heading', { name: 'Your symbols' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
     expect(document.body).not.toHaveFocus();
   });
 
@@ -1158,7 +1190,7 @@ describe('ResearchWorkspace across in-app navigation', () => {
     const navigate = useNavigate();
     return (
       <button type="button" onClick={() => navigate(-1)}>
-        Back
+        Browser back
       </button>
     );
   }
@@ -1201,7 +1233,7 @@ describe('ResearchWorkspace across in-app navigation', () => {
     expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('link', { name: 'Sidebar Research' }));
     expect(await screen.findByText(/Enter a US equity symbol above/i)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Browser back' }));
     expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
   });
 
@@ -1211,7 +1243,7 @@ describe('ResearchWorkspace across in-app navigation', () => {
     await userEvent.type(screen.getByLabelText(/US equity symbol/i), 'AAPL');
     await userEvent.click(screen.getByRole('button', { name: /Run research/i }));
     expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Browser back' }));
     expect(await screen.findByText(/Enter a US equity symbol above/i)).toBeInTheDocument();
   });
 
@@ -1242,7 +1274,7 @@ describe('ResearchWorkspace across in-app navigation', () => {
     await userEvent.click(screen.getByRole('button', { name: /Run research/i }));
     expect(await screen.findByText(informationalRunV3.summary!)).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Browser back' }));
     expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
   });
 
@@ -1387,7 +1419,7 @@ describe('ResearchWorkspace New research', () => {
       return (
         <>
           <button type="button" onClick={() => navigate(-1)}>
-            Back
+            Browser back
           </button>
           <button type="button" onClick={() => navigate(1)}>
             Forward
@@ -1444,7 +1476,7 @@ describe('ResearchWorkspace New research', () => {
     await userEvent.click(screen.getByRole('link', { name: 'Other run' }));
     expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText(/US equity symbol/i), 'AAPL');
-    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Browser back' }));
     expect(await screen.findByText(blank)).toBeInTheDocument();
     expect(screen.getByLabelText(/US equity symbol/i)).toHaveValue('AAPL');
   });
@@ -1453,7 +1485,7 @@ describe('ResearchWorkspace New research', () => {
     renderApp(`/app/research/${informationalRun.run_id}`);
     await userEvent.click(await screen.findByRole('button', { name: 'New research' }));
     expect(await screen.findByText(blank)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Browser back' }));
     expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
   });
 
@@ -1463,7 +1495,7 @@ describe('ResearchWorkspace New research', () => {
     expect(await screen.findByText(blank)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('link', { name: 'Other run' }));
     expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Browser back' }));
     expect(await screen.findByText(blank)).toBeInTheDocument();
   });
 
@@ -1476,7 +1508,7 @@ describe('ResearchWorkspace New research', () => {
     expect(await screen.findByText(blank)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('link', { name: 'Other run' }));
     expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Browser back' }));
     expect(await screen.findByText(blank)).toBeInTheDocument();
   });
 
@@ -1485,7 +1517,7 @@ describe('ResearchWorkspace New research', () => {
     expect(await screen.findByText(blank)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('link', { name: 'Other run' }));
     expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Browser back' }));
     expect(await screen.findByText(blank)).toBeInTheDocument();
   });
 
@@ -1499,7 +1531,7 @@ describe('ResearchWorkspace New research', () => {
     await userEvent.click(screen.getByRole('link', { name: 'Workbench' }));
     expect(screen.getByText('Workbench page')).toBeInTheDocument();
     await act(async () => pendingRun.resolve({ ...informationalRun, run_id: 'created-run' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Browser back' }));
     expect(await screen.findByText(blank)).toBeInTheDocument();
   });
 
@@ -1509,7 +1541,7 @@ describe('ResearchWorkspace New research', () => {
     expect(screen.getByLabelText(/US equity symbol/i)).toHaveFocus();
     await userEvent.click(screen.getByRole('link', { name: 'Other run' }));
     expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Browser back' }));
     expect(await screen.findByText(blank)).toBeInTheDocument();
     expect(screen.getByLabelText(/US equity symbol/i)).not.toHaveFocus();
   });
@@ -1518,7 +1550,7 @@ describe('ResearchWorkspace New research', () => {
     renderApp(`/app/research/${informationalRun.run_id}`);
     await userEvent.click(await screen.findByRole('button', { name: 'New research' }));
     expect(await screen.findByText(blank)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Browser back' }));
     expect(await screen.findByText(informationalRun.summary!)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Forward' }));
     expect(await screen.findByText(blank)).toBeInTheDocument();
