@@ -82,9 +82,9 @@ class Settings(BaseSettings):
         return v
 
     # ------------------------------------------------------------------
-    # Ollama — local LLM server (used from Phase 3 onwards)
+    # Model provider: none unless one is chosen
     # ------------------------------------------------------------------
-    LLM_PROVIDER: str = "ollama"
+    LLM_PROVIDER: str = "disabled"
     LLM_TIMEOUT_SECONDS: int = Field(default=30, gt=0)
     RUN_EXECUTOR_MAX_WORKERS: int = Field(default=4, gt=0)
     RUN_DEADLINE_SECONDS: int = Field(default=120, gt=0)

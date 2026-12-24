@@ -8,6 +8,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.errors import vantage_error_response
 from app.api.v1.routes import router as v1_router
@@ -16,6 +18,7 @@ from app.core.config import (
     validate_auth_settings,
     validate_email_settings,
 )
+from app.db.session import engine
 from app.domain.errors import RUN_ALREADY_FINALIZED, SafeError, VantageError
 from app.services.experiments import get_experiment_executor
 from app.services.run_executor import get_run_executor
@@ -195,3 +198,21 @@ async def health_check() -> dict:
     the server is running before sending analysis requests.
     """
     return {"status": "ok", "version": settings.APP_VERSION}
+
+
+@app.get(
+    "/ready",
+    tags=["health"],
+    summary="Readiness check",
+    responses={503: {"description": "The database does not answer."}},
+)
+def readiness_check() -> JSONResponse:
+    """Whether the service can do its work: the database answers a query."""
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+    except SQLAlchemyError as exc:
+        # The type only: a driver message can name the host and user.
+        logger.error("readiness check failed error=%s", type(exc).__name__)
+        return JSONResponse({"status": "unavailable"}, status_code=503)
+    return JSONResponse({"status": "ok"})

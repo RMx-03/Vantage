@@ -256,18 +256,19 @@ jobs:
       - name: Start backend and frontend containers
         run: docker compose up -d backend frontend
 
-      - name: Wait for containerised backend health
+      # /ready, not /: it also proves the backend reaches its database.
+      - name: Wait for the containerised backend to be ready
         run: |
           for attempt in $(seq 1 30); do
-            body="$(curl --silent --fail --max-time 5 http://localhost:8000/ || true)"
+            body="$(curl --silent --fail --max-time 5 http://localhost:8000/ready || true)"
             if printf '%s' "$body" | grep -q '"status":"ok"'; then
-              echo "backend healthy: $body"
+              echo "backend ready: $body"
               exit 0
             fi
             echo "attempt $attempt: backend not ready yet"
             sleep 2
           done
-          echo "backend never became healthy" >&2
+          echo "backend never became ready" >&2
           docker compose ps
           exit 1
 
