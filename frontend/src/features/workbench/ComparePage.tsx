@@ -49,7 +49,11 @@ export default function ComparePage() {
   });
 
   const back = (
-    <Link to="/app/workbench" className="text-xs font-label uppercase tracking-widest text-outline hover:text-on-surface">
+    // The picks come back with it, ready to change.
+    <Link
+      to={ids.length ? `/app/workbench?pick=${ids.join(',')}` : '/app/workbench'}
+      className="text-xs font-label uppercase tracking-widest text-outline hover:text-on-surface"
+    >
       ← Workbench
     </Link>
   );
