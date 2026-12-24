@@ -44,7 +44,7 @@ describe('WorkspaceBar', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it('labels the input exactly as the hero does', () => {
+  it('labels the input', () => {
     render(<Harness />);
     expect(screen.getByLabelText('US equity symbol')).toBeInTheDocument();
   });

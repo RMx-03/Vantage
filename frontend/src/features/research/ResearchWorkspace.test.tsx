@@ -841,11 +841,80 @@ describe('ResearchWorkspace report modes flag', () => {
     expect(screen.queryByRole('heading', { name: 'Run details' })).not.toBeInTheDocument();
   });
 
-  it('renders today’s hero while the flag is on and no run is open', () => {
+  it('shows the search bar over the user’s own symbols while the flag is on and no run is open', async () => {
     vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
     renderWorkspace();
-    expect(screen.getByText('End-of-day equity research')).toBeInTheDocument();
-    expect(screen.getByText(/Enter a US equity symbol above/)).toBeInTheDocument();
+    expect(screen.getByLabelText('US equity symbol')).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'MSFT' })).toBeInTheDocument();
+    expect(screen.queryByText('End-of-day equity research')).not.toBeInTheDocument();
+  });
+
+  it('keeps the same search input, with its focus and text, when a run opens', async () => {
+    vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
+    const created = deferred<ResearchRun>();
+    vi.mocked(api.createResearchRun).mockReturnValueOnce(created.promise);
+    renderWorkspace();
+    await screen.findByRole('link', { name: 'MSFT' });
+    const input = screen.getByLabelText('US equity symbol');
+    await userEvent.type(input, 'MS{Enter}');
+    // The status takes the table's place, and it is the only one speaking.
+    expect(screen.getByRole('status')).toHaveTextContent('Running research analysis for MS');
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    await act(async () => created.resolve(msReviewRunV3));
+    await screen.findByRole('heading', { level: 1, name: 'MS' });
+    expect(screen.getByLabelText('US equity symbol')).toBe(input);
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue('MS');
+  });
+
+  it('keeps the symbols on screen under a run that could not be started', async () => {
+    vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
+    vi.mocked(api.createResearchRun).mockRejectedValueOnce(new Error('connection reset'));
+    renderWorkspace();
+    await screen.findByRole('link', { name: 'MSFT' });
+    await userEvent.type(screen.getByLabelText('US equity symbol'), 'MS{Enter}');
+    expect(await screen.findByText('Failed to complete research run')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'MSFT' })).toBeInTheDocument();
+  });
+
+  it('opens a symbol’s run from its row and keeps keyboard focus on the page', async () => {
+    vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
+    vi.mocked(api.getResearchRun).mockResolvedValue(msftInformationalRunV3);
+    renderWorkspace();
+    await userEvent.click(await screen.findByRole('link', { name: 'MSFT' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'MSFT' })).toBeInTheDocument();
+    expect(document.body).not.toHaveFocus();
+    await userEvent.tab();
+    expect(screen.getByLabelText('US equity symbol')).toHaveFocus();
+  });
+
+  it('fills and focuses the search from an example symbol, without starting a run', async () => {
+    vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
+    vi.mocked(api.listResearchRuns).mockResolvedValue({ items: [], next_cursor: null });
+    renderWorkspace();
+    await userEvent.click(await screen.findByRole('button', { name: 'NVDA' }));
+    expect(screen.getByLabelText('US equity symbol')).toHaveValue('NVDA');
+    expect(screen.getByLabelText('US equity symbol')).toHaveFocus();
+    expect(api.createResearchRun).not.toHaveBeenCalled();
+  });
+
+  it('refreshes the symbols until a running run finishes', async () => {
+    vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
+    vi.useFakeTimers();
+    try {
+      vi.mocked(api.listResearchRuns)
+        .mockResolvedValueOnce({ items: [msRunning], next_cursor: null })
+        .mockResolvedValue({ items: [msReviewRunV3], next_cursor: null });
+      renderWorkspace();
+      await act(async () => void (await vi.advanceTimersByTimeAsync(50)));
+      expect(screen.getByRole('row', { name: /MS/ })).toHaveTextContent('running');
+      await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)));
+      expect(screen.getByRole('row', { name: /MS/ })).toHaveTextContent('review');
+      await act(async () => void (await vi.advanceTimersByTimeAsync(60_000)));
+      expect(api.listResearchRuns).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('marks a run opened from the route as historical', async () => {
@@ -886,7 +955,7 @@ describe('ResearchWorkspace report modes flag', () => {
     expect(screen.getByRole('button', { name: 'View History' })).toHaveFocus();
   });
 
-  it('never renders the hero while a run opened by id loads', async () => {
+  it('never renders the symbols while a run opened by id loads', async () => {
     vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
     const pending = deferred<typeof msReviewRunV3>();
     vi.mocked(api.getResearchRun).mockReturnValue(pending.promise);
@@ -954,24 +1023,15 @@ describe('ResearchWorkspace report modes flag', () => {
     }
   });
 
-  it('moves focus to the workspace bar when the first run opens from the hero', async () => {
-    vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
-    vi.mocked(api.createResearchRun).mockResolvedValueOnce(msReviewRunV3);
-    renderWorkspace();
-    await userEvent.type(screen.getByLabelText('US equity symbol'), 'MS{Enter}');
-    await screen.findByRole('heading', { level: 1, name: 'MS' });
-    expect(screen.queryByText('End-of-day equity research')).not.toBeInTheDocument();
-    expect(screen.getByLabelText('US equity symbol')).toHaveFocus();
-  });
-
-  it('moves focus to the workspace bar when a run opens from the hero history drawer', async () => {
+  it('returns focus to View History when a run opens from the drawer over the symbols', async () => {
     vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
     vi.mocked(api.getResearchRun).mockResolvedValue(msftInformationalRunV3);
     renderWorkspace();
     await userEvent.click(screen.getByRole('button', { name: 'View History' }));
-    await userEvent.click(await screen.findByRole('link', { name: /MSFT/ }));
+    const drawer = await screen.findByRole('dialog', { name: 'Research History' });
+    await userEvent.click(await within(drawer).findByRole('link', { name: /MSFT/ }));
     await screen.findByRole('heading', { level: 1, name: 'MSFT' });
-    expect(screen.getByLabelText('US equity symbol')).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'View History' })).toHaveFocus();
   });
 
   it('leaves focus alone when a run is opened directly by its address', async () => {

@@ -674,6 +674,61 @@ def test_interpretation_and_provenance_round_trip(
     assert run.snapshot.news_quality == ComponentQuality.FRESH
 
 
+def test_last_close_is_the_latest_stored_adjusted_close_of_a_succeeded_run(
+    repo: ResearchRunRepository, user_id: UUID, versions: VersionInfo, valid_snapshot
+) -> None:
+    market, news, sources = valid_snapshot
+    newest = market.bars[0].model_copy(update={"adjusted_close": 148.5})
+    older = newest.model_copy(
+        update={"session_date": date(2026, 9, 10), "adjusted_close": 140.0}
+    )
+    market = market.model_copy(update={"bars": [newest, older]})
+
+    def create(symbol: str, snapshot: MarketSnapshot | None):
+        run = repo.create_running(user_id=user_id, symbol=symbol, versions=versions)
+        if snapshot is not None:
+            repo.save_snapshot(run.id, user_id, snapshot, news, sources)
+        return run
+
+    def succeed(run) -> None:
+        repo.finalize_success(
+            internal_id=run.id,
+            user_id=user_id,
+            research_status=ResearchStatus.INFORMATIONAL,
+            as_of=datetime.now(UTC),
+            reasons=[],
+            metrics=[],
+            data_quality=DataQuality(
+                overall=OverallQuality.SUFFICIENT,
+                prices=ComponentQuality.FRESH,
+                news=ComponentQuality.FRESH,
+                model=ModelQuality.HEALTHY,
+            ),
+            warnings=[],
+            summary="All good",
+            model_info=None,
+            interpretation=None,
+        )
+
+    done = create("DONE", market)
+    succeed(done)
+    succeed(create("NOBARS", market.model_copy(update={"bars": []})))
+    create("RUNNING", market)
+    failed = create("FAILED", market)
+    repo.fail_if_running(
+        public_id=failed.public_id,
+        error_code=RUN_INTERRUPTED,
+        error_message_safe=RUN_INTERRUPTED_MESSAGE,
+        now=datetime.now(UTC),
+    )
+
+    single = repo.get_owned(user_id=user_id, public_id=done.public_id)
+    assert single is not None
+    assert single.last_close == 148.5
+    listed = {r.symbol: r.last_close for r in repo.list_owned(user_id=user_id).items}
+    assert listed == {"DONE": 148.5, "NOBARS": None, "RUNNING": None, "FAILED": None}
+
+
 def test_absent_interpretation_and_snapshot_map_to_null(
     repo: ResearchRunRepository, running_run, user_id: UUID
 ) -> None:

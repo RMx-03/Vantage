@@ -20,6 +20,8 @@ import { BLANK_ENTRY_RUN, CREATED_RUNS, LAST_RESEARCH_PATH as LAST_PATH, SESSION
 import { useNewResearch } from './useNewResearch';
 import { readSession, useSessionValue, writeSession } from '../../lib/sessionState';
 import ReportLoadBoundary from './report/ReportLoadBoundary';
+import WorkspaceBar from './report/WorkspaceBar';
+import SymbolBoard from './SymbolBoard';
 
 // Lazy, so the flagged report's panels stay out of the entry chunk flag-off users load.
 const FlaggedReport = lazy(() => import('./report/FlaggedReport'));
@@ -30,6 +32,8 @@ const loadingLine = (
   </p>
 );
 
+/** How often the symbols refresh while one of their runs is still running. */
+const BOARD_REFRESH_MS = 10_000;
 const SYMBOL_PATTERN = /^[A-Z][A-Z0-9.]{0,9}$/;
 
 export default function ResearchWorkspace() {
@@ -80,9 +84,6 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
   // never saved, and gives way when Settings in this tab saves a mode.
   const storedMode = useSessionValue<ReportMode>(SESSION_REPORT_MODE, ownerId);
   const reportMode = isReportMode(storedMode) ? storedMode : undefined;
-  // Leaving the hero unmounts whatever held focus there (form, history drawer trigger), so the
-  // report's bar takes focus when it mounts after the hero; a run opened by address keeps none.
-  const [heroShown, setHeroShown] = useState(!runId && !redirectTo);
 
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -153,13 +154,24 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
   }, [routeRunId, routeRunStatus, ownerId, queryClient]);
   const isHistorical = Boolean(runId) && !createdRuns?.includes(runId!);
 
-  const { data: historyData } = useInfiniteQuery({
+  const {
+    data: historyData,
+    isLoading: isHistoryLoading,
+    isError: isHistoryError,
+    refetch: refetchHistory,
+  } = useInfiniteQuery({
     queryKey: ['research-runs', ownerId],
     queryFn: ({ pageParam }) => listResearchRuns(pageParam),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage?.next_cursor ?? undefined,
     enabled: ownerId !== null,
     staleTime: 30_000,
+    refetchInterval: (query) =>
+      reportModesEnabled() &&
+      !runId &&
+      query.state.data?.pages.some((page) => page.items.some((run) => run.workflow_status === 'running'))
+        ? BOARD_REFRESH_MS
+        : false,
   });
 
   const allRuns = historyData?.pages.flatMap((page) => page.items) ?? [];
@@ -234,6 +246,7 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
     if (focusSearch) searchRef.current?.focus();
   }, [focusSearch, locationKey]);
   const startNewResearch = useNewResearch();
+  const shellRef = useRef<HTMLDivElement>(null);
 
   const handleSignOutAndAuth = async () => {
     await signOut();
@@ -241,76 +254,106 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
   };
 
   if (!runId && redirectTo) return <Navigate to={redirectTo} replace />;
-  if (!runId && !heroShown) setHeroShown(true);
 
-  // Keyed on the route, not the loaded run, so opening a run never flashes the hero.
-  if (reportModesEnabled() && runId) {
+  if (reportModesEnabled()) {
+    const newRunState = (
+      <>
+        {mutation.isPending && (
+          <p role="status" className="text-outline text-xs font-label uppercase tracking-[0.2em] animate-pulse">
+            Running research analysis for {mutation.variables}...
+          </p>
+        )}
+        {mutation.isError && (
+          <ResearchError
+            error={mutation.error}
+            onRetry={handleRetry}
+            onReauth={handleSignOutAndAuth}
+            retrying={mutation.isPending}
+          />
+        )}
+      </>
+    );
+    // One bar for both routes, outside everything that changes below it, so it never remounts.
     return (
-      <div className="w-full px-6 flex flex-col gap-3 has-[[data-report-fit]]:h-full has-[[data-report-fit]]:min-h-0">
-        <ReportLoadBoundary resetKey={runId}>
-          <Suspense fallback={loadingLine}>
-            <FlaggedReport
-              bar={{
-                value: symbolInput,
-                onChange: setSymbolInput,
-                onSubmit: handleSubmit,
-                recent,
-                onPickRecent: setSymbolInput,
-                submitting: mutation.isPending,
-                valid: isValidSymbol,
-                onViewHistory: () => setShowHistory(!showHistory),
-                onNewResearch: startNewResearch,
-                autoFocus: heroShown,
-              }}
-              report={
-                // Hidden while a new run starts, as in the hero, so one status speaks at a time.
-                selectedRun && !showRouteRunError && !mutation.isPending
-                  ? {
-                      run: selectedRun,
-                      history: allRuns,
-                      historical: isHistorical,
-                      exhausted: isPollingExhausted(selectedRun, routeUpdateCount),
-                      onCheckAgain: () => void refetchRouteRun(),
-                      mode: reportMode,
-                      onModeChange: (m: ReportMode) => writeSession(SESSION_REPORT_MODE, ownerId, m),
-                    }
-                  : null
-              }
-            >
-              {mutation.isPending && (
-                <p role="status" className="text-outline text-xs font-label uppercase tracking-[0.2em] animate-pulse">
-                  Running research analysis for {mutation.variables}...
-                </p>
-              )}
-              {mutation.isError && (
-                <ResearchError
-                  error={mutation.error}
-                  onRetry={handleRetry}
-                  onReauth={handleSignOutAndAuth}
-                  retrying={mutation.isPending}
-                />
-              )}
-              {isRouteRunLoading && loadingLine}
-              {showRouteRunError && (
-                <div role="alert" className="border border-error-container bg-error-container/30 p-4 text-error">
-                  <p className="font-medium font-label">Failed to load research run.</p>
-                  <p className="mt-1 text-sm font-body">
-                    {routeRunError instanceof Error
-                      ? routeRunError.message
-                      : 'An error occurred while fetching the run.'}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => void refetchRouteRun()}
-                    className="mt-3 px-4 py-2 bg-surface-container hover:bg-surface-container-highest text-on-surface text-xs font-bold font-label uppercase tracking-widest border border-outline-variant transition-colors"
-                  >
-                    Try again
-                  </button>
-                </div>
-              )}
-            </FlaggedReport>
-          </Suspense>
-        </ReportLoadBoundary>
+      <div
+        ref={shellRef}
+        tabIndex={-1}
+        className="w-full px-6 flex flex-col gap-3 outline-none has-[[data-report-fit]]:h-full has-[[data-report-fit]]:min-h-0"
+      >
+        <WorkspaceBar
+          value={symbolInput}
+          onChange={setSymbolInput}
+          onSubmit={handleSubmit}
+          recent={recent}
+          onPickRecent={setSymbolInput}
+          submitting={mutation.isPending}
+          valid={isValidSymbol}
+          inputRef={searchRef}
+          onViewHistory={() => setShowHistory(!showHistory)}
+          onNewResearch={runId ? startNewResearch : undefined}
+        />
+        {/* Keyed on the route, not the loaded run, so opening a run never flashes the symbols. */}
+        {!runId && (
+          <>
+            {newRunState}
+            {!mutation.isPending && (
+              <SymbolBoard
+                runs={allRuns}
+                loading={isHistoryLoading}
+                error={isHistoryError}
+                onRetry={() => void refetchHistory()}
+                onPickExample={(symbol) => {
+                  setSymbolInput(symbol);
+                  searchRef.current?.focus();
+                }}
+                // The row that held focus unmounts; keep the keyboard at the top of this page.
+                onOpened={() => shellRef.current?.focus({ preventScroll: true })}
+              />
+            )}
+          </>
+        )}
+        {runId && (
+          <ReportLoadBoundary resetKey={runId}>
+            <Suspense fallback={loadingLine}>
+              <FlaggedReport
+                report={
+                  // Hidden while a new run starts, so one status speaks at a time.
+                  selectedRun && !showRouteRunError && !mutation.isPending
+                    ? {
+                        run: selectedRun,
+                        history: allRuns,
+                        historical: isHistorical,
+                        exhausted: isPollingExhausted(selectedRun, routeUpdateCount),
+                        onCheckAgain: () => void refetchRouteRun(),
+                        mode: reportMode,
+                        onModeChange: (m: ReportMode) => writeSession(SESSION_REPORT_MODE, ownerId, m),
+                      }
+                    : null
+                }
+              >
+                {newRunState}
+                {isRouteRunLoading && loadingLine}
+                {showRouteRunError && (
+                  <div role="alert" className="border border-error-container bg-error-container/30 p-4 text-error">
+                    <p className="font-medium font-label">Failed to load research run.</p>
+                    <p className="mt-1 text-sm font-body">
+                      {routeRunError instanceof Error
+                        ? routeRunError.message
+                        : 'An error occurred while fetching the run.'}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void refetchRouteRun()}
+                      className="mt-3 px-4 py-2 bg-surface-container hover:bg-surface-container-highest text-on-surface text-xs font-bold font-label uppercase tracking-widest border border-outline-variant transition-colors"
+                    >
+                      Try again
+                    </button>
+                  </div>
+                )}
+              </FlaggedReport>
+            </Suspense>
+          </ReportLoadBoundary>
+        )}
         <Drawer open={showHistory} onClose={() => setShowHistory(false)} title="Research History">
           <ResearchHistory onNavigate={() => setShowHistory(false)} />
         </Drawer>

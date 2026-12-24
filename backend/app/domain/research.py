@@ -440,6 +440,8 @@ class ResearchRun(StrictModel):
     versions: VersionInfo
     error_code: str | None = None
     error_message_safe: str | None = None
+    # The run's last stored adjusted close, as its price chart shows; succeeded runs only.
+    last_close: float | None = None
 
     @property
     def public_id(self) -> UUID:

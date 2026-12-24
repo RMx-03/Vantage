@@ -3,8 +3,8 @@ import { MicroLabel } from '../../../components/ui';
 import type SymbolSearchForm from '../SymbolSearchForm';
 
 /**
- * The compact search bar shown while a run is open. It takes the hero form's props, so
- * the workspace drives both with the same state and validation.
+ * The research page's search bar, with or without a run open. It takes the legacy form's
+ * props, so the workspace drives both with the same state and validation.
  */
 export default function WorkspaceBar({
   value,
@@ -14,24 +14,24 @@ export default function WorkspaceBar({
   onPickRecent,
   submitting,
   valid,
+  inputRef,
   onViewHistory,
   onNewResearch,
-  autoFocus,
 }: ComponentProps<typeof SymbolSearchForm> & {
   onViewHistory: () => void;
-  onNewResearch: () => void;
-  autoFocus?: boolean;
+  /** Absent when no run is open: the search is already blank. */
+  onNewResearch?: () => void;
 }) {
   const inputId = useId();
   return (
-    <form onSubmit={onSubmit} className="flex flex-wrap items-center gap-x-3 gap-y-2 shrink-0">
+    <form data-workspace-bar onSubmit={onSubmit} className="flex flex-wrap items-center gap-x-3 gap-y-2 shrink-0">
       <label htmlFor={inputId} className="text-[10px] font-label text-outline uppercase tracking-widest">
         US equity symbol
       </label>
       <div className="bg-surface-container-low border border-outline-variant focus-within:border-primary transition-colors w-48">
         <input
           id={inputId}
-          autoFocus={autoFocus}
+          ref={inputRef}
           type="text"
           value={value}
           onChange={(e) => onChange(e.target.value)}
@@ -62,13 +62,15 @@ export default function WorkspaceBar({
         </>
       )}
       <span className="flex-1" />
-      <button
-        type="button"
-        onClick={onNewResearch}
-        className="lg:hidden px-3 h-9 text-[11px] font-label uppercase tracking-widest border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:border-outline transition-colors"
-      >
-        New research
-      </button>
+      {onNewResearch && (
+        <button
+          type="button"
+          onClick={onNewResearch}
+          className="lg:hidden px-3 h-9 text-[11px] font-label uppercase tracking-widest border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:border-outline transition-colors"
+        >
+          New research
+        </button>
+      )}
       <button
         type="button"
         onClick={onViewHistory}

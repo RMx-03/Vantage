@@ -150,6 +150,8 @@ export interface ResearchRun {
   versions: VersionInfo;
   error_code?: string | null;
   error_message_safe?: string | null;
+  /** The run's last stored adjusted close; absent from a server older than this field. */
+  last_close?: number | null;
 }
 
 export interface ResearchRunPage {

@@ -73,15 +73,15 @@ test.describe('Research report, mode D (report-modes flag on, route-mocked)', ()
     const created = await installMocks(page);
     await page.goto('/app');
 
-    // No run open: today's hero.
-    await expect(page.getByText('End-of-day equity research')).toBeVisible();
+    // No run open: the user's own symbols.
+    await expect(page.getByRole('heading', { level: 1, name: 'Your symbols' })).toBeVisible();
     await page.getByLabel(/US equity symbol/i).fill('MS');
-    await page.getByRole('button', { name: /Run research/i }).click();
+    await page.getByLabel(/US equity symbol/i).press('Enter');
 
     // The first wait may include the dev server building the lazy report chunk.
     await expect(page.getByText('Running research analysis for MS…')).toBeVisible({ timeout: 15_000 });
     await expect(page).toHaveURL(/\/app\/research\/[0-9a-f-]+/i);
-    // The hero form unmounted with the focus in it; the bar takes it, and one status speaks.
+    // The search bar never unmounts, so it keeps the focus; one status speaks.
     await expect(page.getByLabel(/US equity symbol/i)).toBeFocused();
     await expect(page.getByRole('status')).toHaveCount(1);
     created.finish();
@@ -109,7 +109,7 @@ test.describe('Research report, mode D (report-modes flag on, route-mocked)', ()
     const metrics = page.getByRole('region', { name: 'Metrics' });
     await expect(metrics.getByText('20-session return', { exact: true })).toBeVisible();
     await expect(page.getByRole('group', { name: 'Data quality' })).toBeVisible();
-    await expect(page.getByText('End-of-day equity research')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Your symbols' })).toHaveCount(0);
     await expect(page.getByRole('tablist')).toHaveCount(0);
     expect((await measureFit(page)).headline, 'headline cells').toEqual([]);
 
@@ -604,6 +604,48 @@ test.describe('Research report, in-app navigation (report-modes flag on)', () =>
   });
 });
 
+test.describe('Research home (report-modes flag on)', () => {
+  for (const [width, height] of [
+    [1440, 900],
+    [1024, 768],
+    [390, 844],
+  ]) {
+    test(`${width} × ${height}: the search box does not move from the symbols to a report`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      const created = await installMocks(page);
+      await page.goto('/app/research');
+      const symbol = page.getByLabel(/US equity symbol/i);
+      await expect(page.getByRole('link', { name: 'MSFT', exact: true })).toBeVisible({ timeout: 15_000 });
+      // The table itself fits: no sideways scrolling, even on a phone.
+      expect(
+        await page.getByRole('table').evaluate((t) => t.scrollWidth - t.parentElement!.clientWidth),
+      ).toBeLessThanOrEqual(0);
+
+      const home = await symbol.boundingBox();
+      await symbol.fill('MS');
+      await symbol.press('Enter');
+      await expect(page.getByText('Running research analysis for MS…')).toBeVisible({ timeout: 15_000 });
+      expect(await symbol.boundingBox(), 'while running').toEqual(home);
+      created.finish();
+      await expect(page.getByRole('heading', { level: 1, name: 'MS', exact: true })).toBeVisible();
+      await expect(page.getByRole('region', { name: 'Metrics' }).first()).toBeVisible();
+      expect(await symbol.boundingBox(), 'with the report').toEqual(home);
+      await expect(symbol).toBeFocused();
+    });
+  }
+
+  test('a row opens that symbol’s saved run, and Back returns to the symbols', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await installFinishedRuns(page);
+    await page.goto('/app/research');
+    await page.getByRole('row', { name: /MSFT/ }).getByRole('cell').last().click();
+    await expect(page).toHaveURL(new RegExp(msftInformationalRunV3.run_id));
+    await expect(page.getByRole('heading', { level: 1, name: 'MSFT', exact: true })).toBeVisible({ timeout: 15_000 });
+    await page.goBack();
+    await expect(page.getByRole('heading', { level: 1, name: 'Your symbols' })).toBeVisible();
+  });
+});
+
 test.describe('Starting fresh (report-modes flag on)', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -612,7 +654,7 @@ test.describe('Starting fresh (report-modes flag on)', () => {
     await page.route('**/api/v1/experiments**', (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
     );
-    const blank = page.getByText(/Enter a US equity symbol above/i);
+    const blank = page.getByRole('heading', { level: 1, name: 'Your symbols' });
     const symbol = page.getByLabel(/US equity symbol/i);
     const runUrl = new RegExp(`/app/research/${msReviewRunV3.run_id}`);
 
@@ -657,7 +699,7 @@ test.describe('Sidebar shell (report-modes flag on)', () => {
       route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
     );
     const sidebar = page.getByRole('complementary', { name: 'Sidebar' });
-    const blank = page.getByText(/Enter a US equity symbol above/i);
+    const blank = page.getByRole('heading', { level: 1, name: 'Your symbols' });
 
     await page.goto(`/app/research/${msReviewRunV3.run_id}`);
     await expect(page.getByRole('heading', { level: 1, name: 'MS', exact: true })).toBeVisible({ timeout: 15_000 });
@@ -712,7 +754,7 @@ test.describe('Sidebar shell (report-modes flag on)', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await installFinishedRuns(page);
     await page.goto('/app/research');
-    await expect(page.getByText(/Enter a US equity symbol above/i)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('heading', { level: 1, name: 'Your symbols' })).toBeVisible({ timeout: 15_000 });
     await expect(page.locator('header')).toHaveCount(0);
     await expect(page.getByRole('complementary', { name: 'Sidebar' })).toBeHidden();
     const bottom = page.getByRole('navigation').filter({ has: page.getByRole('link', { name: 'Settings' }) }).last();

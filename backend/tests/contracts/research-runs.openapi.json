@@ -875,6 +875,17 @@
               }
             ]
           },
+          "last_close": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Close"
+          },
           "metrics": {
             "items": {
               "$ref": "#/components/schemas/ResearchMetric"
