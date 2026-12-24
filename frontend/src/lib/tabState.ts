@@ -10,8 +10,6 @@ export const CREATED_RUNS = 'created-runs';
 /** A report mode chosen in the report header, over the saved one. */
 export const SESSION_REPORT_MODE = 'report-mode';
 export const WORKBENCH_DRAFT = 'workbench-draft';
-/** A run started on a blank search the user left before it landed: { key of that entry, path }. */
-export const BLANK_ENTRY_RUN = 'blank-entry-run';
 
 /** Forget the open run, so /app/research shows the blank search. */
 export function forgetLastRun(ownerId: string | null): void {

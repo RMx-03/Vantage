@@ -41,7 +41,7 @@ export default function StartFresh({ className, children, title, layout = 'inlin
   const group = useRef<HTMLDivElement>(null);
   const returnFocus = useRef(false);
   // The sidebar's copy outlives pages: a page change, or a press outside, closes the question.
-  const { key: locationKey } = useLocation();
+  const { key: locationKey, pathname } = useLocation();
   const [prevLocationKey, setPrevLocationKey] = useState(locationKey);
   if (prevLocationKey !== locationKey) {
     setPrevLocationKey(locationKey);
@@ -67,7 +67,8 @@ export default function StartFresh({ className, children, title, layout = 'inlin
   const go = () => {
     setConfirming(false);
     startFresh(ownerId);
-    navigate('/app/research', { state: { focusSearch: true } });
+    // Already home: no second entry for the same page, which Back would seem to ignore.
+    navigate('/app/research', { state: { focusSearch: true }, replace: pathname === '/app/research' });
   };
   const cancel = () => {
     returnFocus.current = true;

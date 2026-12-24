@@ -6,11 +6,12 @@ import { formatUtcDate } from './dateFormatters';
 import { StatusChip } from '../../components/ui';
 
 interface ResearchHistoryProps {
-  onNavigate?: () => void;
+  /** Set when the list is in a side panel (see usePanel): closes it. */
+  onClose?: () => void;
 }
 
 export default function ResearchHistory({
-  onNavigate,
+  onClose,
 }: ResearchHistoryProps = {}) {
   const { runId } = useParams<{ runId?: string }>();
   const { user } = useAuth();
@@ -100,7 +101,14 @@ export default function ResearchHistory({
             <Link
               key={run.run_id}
               to={`/app/research/${run.run_id}`}
-              onClick={onNavigate}
+              // In a panel the run takes the panel's history entry, so Back returns to the page
+              // under it; the run already on that page only closes the panel.
+              replace={Boolean(onClose)}
+              onClick={(e) => {
+                if (!onClose || !isSelected || e.ctrlKey || e.metaKey || e.shiftKey) return;
+                e.preventDefault();
+                onClose();
+              }}
               aria-label={accessibleName}
               aria-current={isSelected ? 'true' : undefined}
               className={`group w-full text-left p-3.5 border transition-colors flex flex-col gap-2 ${

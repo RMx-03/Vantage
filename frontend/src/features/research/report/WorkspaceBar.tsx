@@ -1,4 +1,5 @@
 import { useId, type ComponentProps } from 'react';
+import { Link } from 'react-router-dom';
 import { MicroLabel } from '../../../components/ui';
 import type SymbolSearchForm from '../SymbolSearchForm';
 
@@ -16,11 +17,11 @@ export default function WorkspaceBar({
   valid,
   inputRef,
   onViewHistory,
-  onNewResearch,
+  onSymbols,
 }: ComponentProps<typeof SymbolSearchForm> & {
   onViewHistory: () => void;
-  /** Absent when no run is open: the search is already blank. */
-  onNewResearch?: () => void;
+  /** Set away from home: shows the way back to the symbols, and runs when it is taken. */
+  onSymbols?: () => void;
 }) {
   const inputId = useId();
   return (
@@ -61,23 +62,25 @@ export default function WorkspaceBar({
           ))}
         </>
       )}
-      <span className="flex-1" />
-      {onNewResearch && (
+      <div className="lg:ml-auto flex items-center gap-3">
+        {/* On the right, so the search box stays where it is when this appears. */}
+        {onSymbols && (
+          <Link
+            to="/app/research"
+            onClick={onSymbols}
+            className="inline-flex items-center px-3 h-9 text-[11px] font-label uppercase tracking-widest border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:border-outline transition-colors"
+          >
+            <span aria-hidden="true">←&nbsp;</span>Symbols
+          </Link>
+        )}
         <button
           type="button"
-          onClick={onNewResearch}
-          className="lg:hidden px-3 h-9 text-[11px] font-label uppercase tracking-widest border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:border-outline transition-colors"
+          onClick={onViewHistory}
+          className="px-3 h-9 text-[11px] font-label uppercase tracking-widest border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:border-outline transition-colors"
         >
-          New research
+          View History
         </button>
-      )}
-      <button
-        type="button"
-        onClick={onViewHistory}
-        className="px-3 h-9 text-[11px] font-label uppercase tracking-widest border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:border-outline transition-colors"
-      >
-        View History
-      </button>
+      </div>
     </form>
   );
 }

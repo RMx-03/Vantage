@@ -78,7 +78,7 @@ export default function Drawer({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.22, ease: 'easeOut' }}
-            className="fixed inset-0 z-50 bg-surface-container-lowest/80"
+            className="fixed inset-0 z-[60] bg-surface-container-lowest/80"
             aria-hidden="true"
           />
           <motion.div
@@ -92,7 +92,7 @@ export default function Drawer({
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
             transition={{ type: 'spring', damping: 30, stiffness: 320, mass: 0.8 }}
-            className="fixed inset-y-0 right-0 z-50 w-full sm:w-[440px] lg:w-[460px] bg-surface-container border-l border-outline-variant flex flex-col focus:outline-none"
+            className="fixed inset-y-0 right-0 z-[60] w-full sm:w-[440px] lg:w-[460px] bg-surface-container border-l border-outline-variant flex flex-col focus:outline-none"
           >
             {/* Header */}
             <div className="flex items-center justify-between px-6 py-5 border-b border-outline-variant bg-surface-container-high shrink-0">
