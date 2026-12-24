@@ -796,7 +796,8 @@ test.describe('Every symbol and the search box (report-modes flag on)', () => {
       expect(top).toBeGreaterThan(0);
       await last.click();
       await expect(page.getByRole('button', { name: 'Run again' })).toBeVisible({ timeout: 15_000 });
-      await page.goBack();
+      await page.getByRole('button', { name: 'Back', exact: true }).click();
+      await expect(page).toHaveURL(/\/app\/research\/symbols\?/);
       await expect(symbols(page).getByRole('row')).toHaveCount(38);
       await expect.poll(() => main.evaluate((el) => el.scrollTop)).toBe(top);
 
@@ -889,7 +890,7 @@ for (const [width, height] of [
   [1440, 900],
   [390, 844],
 ]) {
-  test(`${width} × ${height}: the path stays put on every page, and New experiment needs no scrolling`, async ({ page }) => {
+  test(`${width} × ${height}: the path, Back and New stay put on every page`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await installFinishedRuns(page);
     const experiment = {
@@ -907,23 +908,37 @@ for (const [width, height] of [
       route.fulfill({ json: Array.from({ length: 25 }, (_, i) => ({ ...experiment, id: `e${i}` })) }),
     );
     const path = page.getByRole('navigation', { name: 'Breadcrumb' });
+    // Below a top page, the row starts with Back.
+    const back = page.getByRole('button', { name: 'Back', exact: true });
     const at = async () => {
       const box = (await path.boundingBox())!;
-      return [box.x, box.y, box.height];
+      const start = (await back.isVisible()) ? (await back.boundingBox())!.x : box.x;
+      return [start, box.y, box.height];
+    };
+
+    /** The right edge and top of the section's New button. */
+    const newAt = async (name: string) => {
+      const link = page.getByRole('link', { name });
+      await expect(link).toBeInViewport({ ratio: 1 });
+      const box = (await link.boundingBox())!;
+      return [Math.round(box.x + box.width), box.y, box.height];
     };
 
     await page.goto('/app/research');
     await expect(path).toHaveText('Research', { timeout: 15_000 });
     const home = await at();
+    const start = await newAt('New research');
     await page.getByRole('link', { name: 'MSFT', exact: true }).click();
     await expect(path).toHaveText(/^Research›MSFT · \w+ \d+, 2026$/);
     expect(await at(), 'run').toEqual(home);
+    expect(await newAt('New research'), 'run').toEqual(start);
+    expect((await measureFit(page)).horizontal, 'run').toEqual([]);
     await section(page, 'Workbench').click();
     await expect(path).toHaveText('Workbench');
     expect(await at(), 'Workbench').toEqual(home);
     await expect(page.getByRole('row')).toHaveCount(26);
     const create = page.getByRole('link', { name: 'New experiment' });
-    await expect(create).toBeInViewport({ ratio: 1 });
+    expect(await newAt('New experiment'), 'Workbench').toEqual(start);
     expect((await measureFit(page)).horizontal).toEqual([]);
 
     // A pick does not open the result, and the form leads back to it.
@@ -939,6 +954,34 @@ for (const [width, height] of [
     expect(await at(), 'Settings').toEqual(home);
   });
 }
+
+test('Back never leaves the app: from its first page, or after a reload, it goes up a page', async ({ page }) => {
+  await installFinishedRuns(page);
+  const back = page.getByRole('button', { name: 'Back', exact: true });
+  const home = page.getByRole('heading', { level: 1, name: 'Your symbols' });
+  const run = `/app/research/${msReviewRunV3.run_id}`;
+
+  await page.goto(run);
+  await expect(back).toBeVisible({ timeout: 15_000 });
+  await back.click();
+  await expect(home).toBeVisible();
+
+  // The landing page opens the app on the tab's last run.
+  await page.goto(run);
+  await expect(page.getByRole('heading', { level: 1, name: 'MS', exact: true })).toBeVisible();
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Launch Terminal' }).click();
+  await expect(page).toHaveURL(new RegExp(`${run}$`));
+  await back.click();
+  await expect(home).toBeVisible();
+
+  await page.getByRole('link', { name: 'MS', exact: true }).click();
+  await expect(back).toBeVisible();
+  await page.reload();
+  await back.click();
+  await expect(page).toHaveURL(/\/app\/research$/);
+  await expect(home).toBeVisible();
+});
 
 test.describe('Starting fresh (report-modes flag on)', () => {
   test.use({ viewport: { width: 1440, height: 900 } });

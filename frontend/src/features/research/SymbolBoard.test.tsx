@@ -25,7 +25,7 @@ function Where() {
     <>
       <p data-testid="path">{useLocation().pathname}</p>
       <button type="button" onClick={() => navigate(-1)}>
-        Back
+        Browser back
       </button>
     </>
   );
@@ -145,7 +145,7 @@ describe('SymbolBoard', () => {
     await userEvent.click(target === 'the link' ? screen.getByRole('link') : within(row('MSFT')).getAllByRole('cell')[1]);
     expect(screen.getByTestId('path')).toHaveTextContent('/app/research/m1');
     expect(onOpened).toHaveBeenCalledOnce();
-    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Browser back' }));
     expect(screen.getByTestId('path')).toHaveTextContent(/research$/);
   });
 

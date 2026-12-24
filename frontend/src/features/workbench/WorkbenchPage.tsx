@@ -6,10 +6,10 @@ import { MicroLabel, StatusChip } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
 import { useUpdateSearch } from '../../lib/searchParams';
 import { SURVIVORSHIP_LABEL, TEMPLATE_LABELS, type ExperimentSummary } from '../../types/experiments';
-import { hasWorkbenchDraft } from './draft';
+import NewExperimentLink from './NewExperimentLink';
 
-const BUTTON = 'inline-flex items-center px-4 h-9 font-label text-[11px] uppercase tracking-widest transition-colors';
-const OUTLINED = `${BUTTON} border border-outline-variant bg-surface-container-low text-on-surface hover:border-outline`;
+const OUTLINED =
+  'inline-flex items-center px-4 h-9 font-label text-[11px] uppercase tracking-widest transition-colors border border-outline-variant bg-surface-container-low text-on-surface hover:border-outline';
 // By the table's own width, since the sidebar takes a share of the window.
 const WIDE_ONLY = 'hidden @3xl:table-cell';
 const TH = 'px-3 h-8 font-medium';
@@ -43,7 +43,7 @@ export default function WorkbenchPage() {
 
   return (
     <div className="w-full px-6 flex flex-col gap-4">
-      <Breadcrumb current="Workbench" />
+      <Breadcrumb current="Workbench" action={<NewExperimentLink pick={state.pick} />} />
       <header className="flex flex-wrap items-center gap-3">
         <div className="mr-auto">
           <h1 className="font-headline text-lg font-bold text-primary">Your experiments</h1>
@@ -65,13 +65,6 @@ export default function WorkbenchPage() {
         ) : (
           (data?.length ?? 0) > 1 && <MicroLabel>Pick 2 to 4 to compare</MicroLabel>
         )}
-        <Link
-          to="/app/workbench/new"
-          state={state}
-          className={`${BUTTON} bg-primary text-on-primary font-bold hover:opacity-90`}
-        >
-          {hasWorkbenchDraft(ownerId) ? 'Continue draft' : 'New experiment'}
-        </Link>
       </header>
 
       <div className="@container border border-outline-variant bg-surface-container-low">

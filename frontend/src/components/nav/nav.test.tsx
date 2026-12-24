@@ -90,4 +90,12 @@ describe('Breadcrumb', () => {
     expect(within(path).getByText('New experiment')).toHaveAttribute('aria-current', 'page');
     expect(within(path).queryByRole('link', { name: 'New experiment' })).toBeNull();
   });
+
+  it('has a Back button on a page below another, and none on a top page', () => {
+    const { unmount } = renderWithRouter(<Breadcrumb current="Workbench" />);
+    expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
+    unmount();
+    renderWithRouter(<Breadcrumb path={[{ label: 'Workbench', to: '/app/workbench' }]} current="Compare" />);
+    expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument();
+  });
 });

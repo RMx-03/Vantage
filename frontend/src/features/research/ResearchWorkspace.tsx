@@ -13,6 +13,7 @@ import SymbolSearchForm from './SymbolSearchForm';
 import ResearchStatusStrip from './ResearchStatusStrip';
 import { recentSymbols } from './runChrome';
 import Breadcrumb from '../../components/nav/Breadcrumb';
+import NewLink from '../../components/nav/NewLink';
 import { Drawer } from '../../components/ui';
 import { formatUtcDate } from './dateFormatters';
 import { lazy, Suspense } from 'react';
@@ -199,7 +200,7 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
   // The page a run was started from gives way to its progress; any other page stays as it is.
   const starting = mutation.isPending && mutation.context?.startedOn === pathname;
 
-  // New research and Start fresh (the old report's button, Settings) arrive with an empty search;
+  // New research and Start fresh (in Settings) arrive with an empty search;
   // Back or Forward to that page keep whatever was typed since.
   if (prevLocationKey !== locationKey) {
     setPrevLocationKey(locationKey);
@@ -299,6 +300,7 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
         <Breadcrumb
           path={atHome ? [] : [research]}
           current={runId ? runLabel : atSymbols ? 'Your symbols' : 'Research'}
+          action={<NewLink label="New research" to="/app/research" state={{ focusSearch: true }} />}
         />
         <WorkspaceBar
           value={symbolInput}
