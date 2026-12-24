@@ -90,6 +90,77 @@
         "title": "AIInterpretation",
         "type": "object"
       },
+      "CompletedRun": {
+        "additionalProperties": false,
+        "description": "What a symbol list shows of a succeeded run.",
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "last_close": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Close"
+          },
+          "price_quality": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComponentQuality"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "research_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResearchStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "returns": {
+            "items": {
+              "$ref": "#/components/schemas/ResearchMetric"
+            },
+            "title": "Returns",
+            "type": "array"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "as_of",
+          "research_status",
+          "last_close",
+          "price_quality",
+          "returns"
+        ],
+        "title": "CompletedRun",
+        "type": "object"
+      },
       "ComponentQuality": {
         "enum": [
           "fresh",
@@ -453,6 +524,31 @@
         ],
         "title": "ModelQuality",
         "type": "string"
+      },
+      "NewestRun": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "workflow_status": {
+            "$ref": "#/components/schemas/WorkflowStatus"
+          }
+        },
+        "required": [
+          "run_id",
+          "created_at",
+          "workflow_status"
+        ],
+        "title": "NewestRun",
+        "type": "object"
       },
       "OverallQuality": {
         "enum": [
@@ -1048,6 +1144,41 @@
         "title": "ResearchStatus",
         "type": "string"
       },
+      "ResearchSymbol": {
+        "additionalProperties": false,
+        "properties": {
+          "completed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompletedRun"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "newest": {
+            "$ref": "#/components/schemas/NewestRun"
+          },
+          "run_count": {
+            "title": "Run Count",
+            "type": "integer"
+          },
+          "symbol": {
+            "pattern": "^[A-Z][A-Z0-9.]{0,9}$",
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "run_count",
+          "newest",
+          "completed"
+        ],
+        "title": "ResearchSymbol",
+        "type": "object"
+      },
       "RoleQuality": {
         "enum": [
           "fresh",
@@ -1386,6 +1517,37 @@
           }
         ],
         "summary": "Create Run",
+        "tags": [
+          "research-runs"
+        ]
+      }
+    },
+    "/api/v1/research-runs/symbols": {
+      "get": {
+        "description": "Every symbol the owner has researched, with its newest and newest completed run.",
+        "operationId": "list_symbols_api_v1_research_runs_symbols_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ResearchSymbol"
+                  },
+                  "title": "Response List Symbols Api V1 Research Runs Symbols Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Symbols",
         "tags": [
           "research-runs"
         ]

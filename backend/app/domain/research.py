@@ -448,6 +448,31 @@ class ResearchRun(StrictModel):
         return self.run_id
 
 
+class NewestRun(StrictModel):
+    run_id: UUID
+    created_at: datetime
+    workflow_status: WorkflowStatus
+
+
+class CompletedRun(StrictModel):
+    """What a symbol list shows of a succeeded run."""
+
+    run_id: UUID
+    as_of: datetime | None
+    research_status: ResearchStatus | None
+    last_close: float | None
+    price_quality: ComponentQuality | None
+    returns: list[ResearchMetric]
+
+
+class ResearchSymbol(StrictModel):
+    symbol: Symbol
+    run_count: int
+    newest: NewestRun
+    # The newest succeeded run, often the same one; null when none has succeeded.
+    completed: CompletedRun | None
+
+
 class ResearchRunPage(StrictModel):
     items: list[ResearchRun]
     next_cursor: str | None

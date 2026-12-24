@@ -70,6 +70,7 @@ def test_research_run_contract_matches_snapshot() -> None:
         app.openapi(),
         paths=[
             "/api/v1/research-runs",
+            "/api/v1/research-runs/symbols",
             "/api/v1/research-runs/{run_id}",
             "/api/v1/research-runs/{run_id}/price-window",
         ],

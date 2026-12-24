@@ -5,7 +5,7 @@ import json
 from typing import Any, Literal, cast
 from uuid import UUID, uuid4
 
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.orm import selectinload
 
 from app.db.models import ResearchRunRow, ResearchSnapshotRow, ResearchSourceRow
@@ -17,6 +17,7 @@ from app.domain.errors import (
 )
 from app.domain.research import (
     AIInterpretation,
+    CompletedRun,
     ComponentQuality,
     DataQuality,
     EvidenceDetails,
@@ -26,6 +27,7 @@ from app.domain.research import (
     MarketSnapshot,
     ModelInfo,
     ModelQuality,
+    NewestRun,
     NewsSnapshot,
     PriceCrossCheckSnapshot,
     OverallQuality,
@@ -36,6 +38,7 @@ from app.domain.research import (
     ResearchRun,
     ResearchRunPage,
     ResearchStatus,
+    ResearchSymbol,
     SnapshotProvenance,
     VersionInfo,
     WorkflowStatus,
@@ -43,6 +46,22 @@ from app.domain.research import (
 )
 from app.domain.urls import safe_stored_url
 from app.services.snapshots import combined_snapshot_hash
+
+
+# The returns a symbol list shows.
+_LISTED_RETURNS = {
+    "return_1_session",
+    "return_5_sessions",
+    "return_20_sessions",
+    "excess_return_20_vs_spy",
+}
+
+
+def _last_close(price_bars: list[Any] | None) -> float | None:
+    if not price_bars:
+        return None
+    close: float = max(price_bars, key=lambda b: b["session_date"])["adjusted_close"]
+    return close
 
 
 @dataclass(frozen=True)
@@ -527,6 +546,73 @@ class ResearchRunRepository:
         items = [self._row_to_domain(r) for r in page_rows]
         return ResearchRunPage(items=items, next_cursor=next_cursor)
 
+    def list_symbols_owned(self, user_id: UUID) -> list[ResearchSymbol]:
+        """Every symbol the owner has researched, the most recently run first."""
+        run = ResearchRunRow
+        latest = (run.symbol, run.created_at.desc(), run.id.desc())
+        with SessionFactory() as session:
+            newest = session.execute(
+                select(
+                    run.id,
+                    run.symbol,
+                    run.public_id,
+                    run.created_at,
+                    run.workflow_status,
+                    func.count().over(partition_by=run.symbol).label("run_count"),
+                )
+                .where(run.user_id == user_id)
+                .distinct(run.symbol)
+                .order_by(*latest)
+            ).all()
+            succeeded = session.execute(
+                select(
+                    run.symbol,
+                    run.public_id,
+                    run.as_of,
+                    run.research_status,
+                    run.metrics,
+                    run.data_quality,
+                    ResearchSnapshotRow.price_bars,
+                )
+                .outerjoin(ResearchSnapshotRow, ResearchSnapshotRow.run_id == run.id)
+                .where(
+                    run.user_id == user_id,
+                    run.workflow_status == WorkflowStatus.SUCCEEDED.value,
+                )
+                .distinct(run.symbol)
+                .order_by(*latest)
+            ).all()
+        completed = {
+            row.symbol: CompletedRun(
+                run_id=row.public_id,
+                as_of=row.as_of,
+                research_status=(
+                    ResearchStatus(row.research_status) if row.research_status else None
+                ),
+                last_close=_last_close(row.price_bars),
+                price_quality=(row.data_quality or {}).get("prices"),
+                returns=[
+                    ResearchMetric.model_validate(m)
+                    for m in row.metrics
+                    if m["key"] in _LISTED_RETURNS
+                ],
+            )
+            for row in succeeded
+        }
+        return [
+            ResearchSymbol(
+                symbol=row.symbol,
+                run_count=row.run_count,
+                newest=NewestRun(
+                    run_id=row.public_id,
+                    created_at=row.created_at,
+                    workflow_status=WorkflowStatus(row.workflow_status),
+                ),
+                completed=completed.get(row.symbol),
+            )
+            for row in sorted(newest, key=lambda r: (r.created_at, r.id), reverse=True)
+        ]
+
     def _row_to_domain(self, row: ResearchRunRow) -> ResearchRun:
         sources: list[EvidenceSource] = []
         if row.snapshot is not None and row.snapshot.sources:
@@ -608,10 +694,8 @@ class ResearchRunRepository:
         if (
             row.workflow_status == WorkflowStatus.SUCCEEDED.value
             and row.snapshot is not None
-            and row.snapshot.price_bars
         ):
-            last_bar = max(row.snapshot.price_bars, key=lambda b: b["session_date"])
-            last_close = last_bar["adjusted_close"]
+            last_close = _last_close(row.snapshot.price_bars)
 
         return ResearchRun(
             run_id=row.public_id,
