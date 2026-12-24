@@ -105,8 +105,8 @@ export default function SymbolBoard({
 
   const table = (
     <table className="w-full border-collapse">
-      <thead>
-        <tr className="font-label text-[10px] uppercase tracking-widest text-outline border-b border-outline-variant/40">
+      <thead className="sticky top-0 bg-surface-container-low">
+        <tr className="font-label text-[10px] uppercase tracking-widest text-outline">
           <th scope="col" className={`text-left h-8 font-medium ${PAD}`}>
             Symbol
           </th>
@@ -142,7 +142,7 @@ export default function SymbolBoard({
                 navigate(path);
                 onOpened();
               }}
-              className="h-11 cursor-pointer border-b border-outline-variant/15 last:border-b-0 hover:bg-surface-container-highest transition-colors font-label text-[13px] tabular-nums whitespace-nowrap"
+              className="h-11 cursor-pointer border-t border-outline-variant/15 hover:bg-surface-container-highest transition-colors font-label text-[13px] tabular-nums whitespace-nowrap"
             >
               <th scope="row" className={`text-left font-bold text-on-surface ${PAD}`}>
                 <Link to={path} onClick={onOpened} className="hover:underline">
@@ -222,9 +222,9 @@ export default function SymbolBoard({
   return (
     <section
       aria-labelledby="symbol-board-title"
-      className="bg-surface-container-low border border-outline-variant min-w-0"
+      className="flex flex-col shrink-0 max-h-[45%] bg-surface-container-low border border-outline-variant min-w-0"
     >
-      <div className="flex items-center justify-between gap-2 px-3 h-9 border-b border-outline-variant/40">
+      <div className="flex items-center justify-between gap-2 px-3 h-9 shrink-0 border-b border-outline-variant/40">
         <h1
           id="symbol-board-title"
           className="font-headline text-[11px] font-bold uppercase tracking-widest text-primary whitespace-nowrap"
@@ -235,7 +235,7 @@ export default function SymbolBoard({
           <p className="text-[10px] font-label text-outline truncate">From your saved runs, not live prices</p>
         )}
       </div>
-      <div className="@container overflow-x-auto">{body}</div>
+      <div className="@container min-h-0 overflow-auto">{body}</div>
     </section>
   );
 }

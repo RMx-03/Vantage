@@ -79,14 +79,15 @@ export default function Terminal() {
       <div className="flex-1 flex min-h-0 relative">
         <SideNav collapsed={!sidebarOpen} onToggle={() => setSidebarOpen((prev) => !prev)} />
 
-        {/* A report that fits the screen (data-report-fit) takes main's full height under the banner. */}
+        {/* A report that fits the screen (data-report-fit) and the research home (data-home-fit) take
+            main's full height under the banner; a window too short for the home's two lists scrolls. */}
         <main
           {...mainScroll}
-          className="flex-1 overflow-y-auto [scrollbar-gutter:stable] w-full has-[[data-report-fit]]:flex has-[[data-report-fit]]:flex-col"
+          className="flex-1 overflow-y-auto [scrollbar-gutter:stable] w-full has-[[data-report-fit]]:flex has-[[data-report-fit]]:flex-col has-[[data-home-fit]]:flex has-[[data-home-fit]]:flex-col"
         >
           <VerificationBanner />
           {/* One padding wherever the research bar shows, so it never moves when a report opens. */}
-          <div className="py-6 md:py-8 has-[[data-workspace-bar]]:py-4 has-[[data-report-fit]]:flex-1 has-[[data-report-fit]]:min-h-0">
+          <div className="py-6 md:py-8 has-[[data-workspace-bar]]:py-4 has-[[data-report-fit]]:flex-1 has-[[data-report-fit]]:min-h-0 has-[[data-home-fit]]:flex-1 has-[[data-home-fit]]:min-h-[36rem]">
             <Outlet />
           </div>
         </main>
