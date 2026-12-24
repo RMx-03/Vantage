@@ -220,4 +220,6 @@ Every push runs four jobs:
 
   It then replays the mocked browser journey against the running containers.
 
+Twice an hour, `watch-production.yml` checks that the deployed site and its database answer. A run that fails means one of them did not.
+
 CI never contacts a market-data, AI, email, or tracing provider. Checking behaviour against real providers is done by hand.
