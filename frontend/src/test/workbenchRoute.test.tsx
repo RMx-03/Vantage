@@ -26,7 +26,7 @@ describe('workbench route', () => {
     vi.stubEnv('VITE_RESEARCH_WORKBENCH_ENABLED', 'true');
     render(<App />);
     expect(
-      await screen.findByRole('heading', { name: /Research workbench/i })
+      await screen.findByRole('heading', { name: /Your experiments/i })
     ).toBeVisible();
   });
 
@@ -34,7 +34,7 @@ describe('workbench route', () => {
     vi.stubEnv('VITE_RESEARCH_WORKBENCH_ENABLED', 'false');
     render(<App />);
     await screen.findByText('Vantage');
-    expect(screen.queryByRole('heading', { name: /Research workbench/i })).toBeNull();
+    expect(screen.queryByRole('heading', { name: /Your experiments/i })).toBeNull();
     expect(window.location.pathname).not.toBe('/app/workbench');
   });
 });

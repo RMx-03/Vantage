@@ -47,7 +47,7 @@ describe('ComparePage', () => {
 
   it('goes back to the Workbench with the same picks', async () => {
     renderCompare('?ids=exp-1,exp-2');
-    expect(await screen.findByRole('link', { name: '← Workbench' })).toHaveAttribute(
+    expect(await screen.findByRole('link', { name: 'Workbench' })).toHaveAttribute(
       'href',
       '/app/workbench?pick=exp-1,exp-2'
     );

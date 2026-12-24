@@ -5,6 +5,13 @@ import { mockAuth } from './authMocks';
 
 // Runs only in the `report-modes` project: a dev server on :5174 with the flag on.
 
+/** A place in the sidebar, or in the phone's bottom bar. */
+const section = (page: Page, name: string) =>
+  page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name });
+/** A step back in the path at the top of the page. */
+const pathLink = (page: Page, name: string) =>
+  page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name });
+
 async function installMocks(page: Page) {
   await mockAuth(page);
 
@@ -552,9 +559,9 @@ test.describe('Research report, in-app navigation (report-modes flag on)', () =>
     await expect(page.getByRole('heading', { level: 1, name: 'MS', exact: true })).toBeVisible();
 
     // Leaving through the sidebar and coming back reopens the run this tab last showed.
-    await page.getByRole('link', { name: 'Settings', exact: true }).click();
+    await section(page, 'Settings').click();
     await expect(page).toHaveURL(/\/app\/settings\//);
-    await page.getByRole('link', { name: 'Terminal', exact: true }).click();
+    await section(page, 'Research').click();
     await expect(page).toHaveURL(msUrl);
     await expect(page.getByRole('heading', { level: 1, name: 'MS', exact: true })).toBeVisible();
   });
@@ -583,15 +590,18 @@ test.describe('Research report, in-app navigation (report-modes flag on)', () =>
     };
 
     // A half-filled Workbench form, then back to the research page through the sidebar.
-    await page.getByRole('link', { name: 'Workbench', exact: true }).click();
+    await section(page, 'Workbench').click();
+    await page.getByRole('link', { name: 'New experiment' }).click();
     await page.getByLabel(/^Question/).fill('Half a question');
-    await page.getByRole('link', { name: 'Terminal', exact: true }).click();
+    await section(page, 'Research').click();
     await expectSameView();
 
     // The draft is still there on the way back to the Workbench.
-    await page.getByRole('link', { name: 'Workbench', exact: true }).click();
+    await section(page, 'Workbench').click();
+    await page.getByRole('link', { name: 'Continue draft' }).click();
     await expect(page.getByLabel(/^Question/)).toHaveValue('Half a question');
 
+    await page.goBack();
     await page.goBack();
     await expectSameView();
     await page.reload();
@@ -676,7 +686,7 @@ test.describe('Company list on the research home (report-modes flag on)', () => 
     });
   }
 
-  test('a run that cannot start leaves both lists readable, and Start fresh resets the company list', async ({ page }) => {
+  test('a run that cannot start leaves both lists readable', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await installFullHome(page);
     await page.route('**/api/v1/research-runs', (route) =>
@@ -692,14 +702,6 @@ test.describe('Company list on the research home (report-modes flag on)', () => 
     await page.getByText(/Source: SEC/).scrollIntoViewIfNeeded();
     await expect(page.getByText(/Source: SEC/)).toBeInViewport({ ratio: 1 });
     expect(await rowsInView(companies(page)), 'companies in view').toBeGreaterThanOrEqual(3);
-
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await companies(page).getByRole('row').nth(3).hover();
-    await page.mouse.wheel(0, 700);
-    const scroller = companies(page).locator('table').locator('..');
-    await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
-    await page.getByRole('button', { name: 'Start fresh' }).click();
-    await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBe(0);
   });
 
   test('a window too short for both lists scrolls to them', async ({ page }) => {
@@ -796,35 +798,79 @@ test.describe('Research home (report-modes flag on)', () => {
   });
 });
 
+for (const [width, height] of [
+  [1440, 900],
+  [390, 844],
+]) {
+  test(`${width} × ${height}: the path stays put on every page, and New experiment needs no scrolling`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await installFinishedRuns(page);
+    const experiment = {
+      id: 'e1',
+      status: 'succeeded',
+      research_status: 'informational',
+      created_at: '2026-11-21T10:00:00Z',
+      question: 'How did an equal-weight hold of thirty large companies do through the last five years, costs included?',
+      template: 'buy_and_hold',
+      symbols: ['AAPL', 'MSFT'],
+      start: '2020-01-02',
+      end: null,
+    };
+    await page.route('**/api/v1/experiments**', (route) =>
+      route.fulfill({ json: Array.from({ length: 25 }, (_, i) => ({ ...experiment, id: `e${i}` })) }),
+    );
+    const path = page.getByRole('navigation', { name: 'Breadcrumb' });
+    const at = async () => {
+      const box = (await path.boundingBox())!;
+      return [box.x, box.y, box.height];
+    };
+
+    await page.goto('/app/research');
+    await expect(path).toHaveText('Research', { timeout: 15_000 });
+    const home = await at();
+    await page.getByRole('link', { name: 'MSFT', exact: true }).click();
+    await expect(path).toHaveText(/^Research›MSFT · \w+ \d+, 2026$/);
+    expect(await at(), 'run').toEqual(home);
+    await section(page, 'Workbench').click();
+    await expect(path).toHaveText('Workbench');
+    expect(await at(), 'Workbench').toEqual(home);
+    await expect(page.getByRole('row')).toHaveCount(26);
+    const create = page.getByRole('link', { name: 'New experiment' });
+    await expect(create).toBeInViewport({ ratio: 1 });
+    expect((await measureFit(page)).horizontal).toEqual([]);
+
+    // A pick does not open the result, and the form leads back to it.
+    await page.getByRole('checkbox').first().click();
+    await expect(page).toHaveURL(/\/app\/workbench\?pick=e0$/);
+    await create.click();
+    await expect(path).toHaveText('Workbench›New experiment');
+    expect(await at(), 'form').toEqual(home);
+    await pathLink(page, 'Workbench').click();
+    await expect(page.getByRole('checkbox').first()).toBeChecked();
+    await section(page, 'Settings').click();
+    await expect(path).toHaveText('Settings');
+    expect(await at(), 'Settings').toEqual(home);
+  });
+}
+
 test.describe('Starting fresh (report-modes flag on)', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('New research and Start fresh open a blank search and forget the tab', async ({ page }) => {
+  test('Start fresh opens a blank search and forgets the tab', async ({ page }) => {
     await installFinishedRuns(page);
     await page.route('**/api/v1/experiments**', (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
     );
     const blank = page.getByRole('heading', { level: 1, name: 'Your symbols' });
     const symbol = page.getByLabel(/US equity symbol/i);
-    const runUrl = new RegExp(`/app/research/${msReviewRunV3.run_id}`);
 
     await page.goto(`/app/research/${msReviewRunV3.run_id}`);
     await expect(page.getByRole('heading', { level: 1, name: 'MS', exact: true })).toBeVisible({ timeout: 15_000 });
-
-    // New research: a blank, focused search that Terminal keeps; Back returns to the run.
-    await page.getByRole('button', { name: 'New research' }).click();
-    await expect(blank).toBeVisible();
-    await expect(symbol).toBeFocused();
-    await page.getByRole('link', { name: 'Terminal', exact: true }).click();
-    await expect(blank).toBeVisible();
-    await page.goBack();
-    await expect(page).toHaveURL(runUrl);
-    await expect(page.getByRole('heading', { level: 1, name: 'MS', exact: true })).toBeVisible();
-
     // A Workbench draft makes Start fresh ask first.
-    await page.getByRole('link', { name: 'Workbench', exact: true }).click();
+    await section(page, 'Workbench').click();
+    await page.getByRole('link', { name: 'New experiment' }).click();
     await page.getByLabel(/^Question/).fill('Half a question');
-    await page.getByRole('link', { name: 'Settings', exact: true }).click();
+    await section(page, 'Settings').click();
     await page.getByRole('main').getByRole('button', { name: 'Start fresh' }).click();
     await expect(page.getByText('Your Workbench draft will be discarded.')).toBeVisible();
     await page.getByRole('button', { name: 'Discard draft and start fresh' }).click();
@@ -832,10 +878,11 @@ test.describe('Starting fresh (report-modes flag on)', () => {
     await expect(blank).toBeVisible();
     await expect(symbol).toBeFocused();
 
-    // Nothing is remembered: Terminal stays blank and the Workbench form is empty.
-    await page.getByRole('link', { name: 'Workbench', exact: true }).click();
+    // Nothing is remembered: Research stays blank and the Workbench form is empty.
+    await section(page, 'Workbench').click();
+    await page.getByRole('link', { name: 'New experiment' }).click();
     await expect(page.getByLabel(/^Question/)).toHaveValue('');
-    await page.getByRole('link', { name: 'Terminal', exact: true }).click();
+    await section(page, 'Research').click();
     await expect(blank).toBeVisible();
   });
 });
@@ -843,13 +890,12 @@ test.describe('Starting fresh (report-modes flag on)', () => {
 test.describe('Sidebar shell (report-modes flag on)', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('no top bar; Start fresh from the sidebar and from the rail; the rail keeps every control', async ({ page }) => {
+  test('no top bar; the sidebar holds places only, and the rail keeps every control', async ({ page }) => {
     await installFinishedRuns(page);
     await page.route('**/api/v1/experiments**', (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
     );
     const sidebar = page.getByRole('complementary', { name: 'Sidebar' });
-    const blank = page.getByRole('heading', { level: 1, name: 'Your symbols' });
 
     await page.goto(`/app/research/${msReviewRunV3.run_id}`);
     await expect(page.getByRole('heading', { level: 1, name: 'MS', exact: true })).toBeVisible({ timeout: 15_000 });
@@ -858,46 +904,24 @@ test.describe('Sidebar shell (report-modes flag on)', () => {
     expect(await page.getByRole('main').evaluate((el) => el.getBoundingClientRect().top)).toBe(0);
     await expect(sidebar.getByText('operator@example.com')).toBeVisible();
 
-    // A Workbench draft makes the sidebar's Start fresh ask first, inside the sidebar.
-    await sidebar.getByRole('link', { name: 'Workbench' }).click();
-    await page.getByLabel(/^Question/).fill('Half a question');
-    await sidebar.getByRole('button', { name: 'Start fresh' }).click();
-    await sidebar.getByRole('button', { name: 'Discard draft and start fresh' }).click();
-    await expect(page).toHaveURL(/\/app\/research$/);
-    await expect(blank).toBeVisible();
-    await expect(page.getByLabel(/US equity symbol/i)).toBeFocused();
-    await expect(page.getByRole('group', { name: 'Start fresh' })).toHaveCount(0);
+    await expect(sidebar.getByRole('link')).toHaveText([/Research/, /Workbench/, /Settings/]);
 
     // Collapsed to the rail: same controls, named, and the preference survives a reload.
     await sidebar.getByRole('button', { name: 'Collapse sidebar' }).click();
     await expect.poll(() => sidebar.evaluate((el) => el.getBoundingClientRect().width)).toBe(56);
     await page.reload();
     await expect(sidebar.getByRole('button', { name: 'Expand sidebar' })).toBeVisible();
-    for (const name of ['New research', 'Start fresh', 'Sign out']) {
-      await expect(sidebar.getByRole('button', { name })).toBeVisible();
+    for (const name of ['Research', 'Workbench', 'Settings']) {
+      await expect(sidebar.getByRole('link', { name })).toBeVisible();
     }
-    await expect(sidebar.getByRole('button', { name: 'Portfolio, Phase 2' })).toBeDisabled();
-    await sidebar.getByRole('link', { name: 'Workbench' }).click();
-    await page.getByLabel(/^Question/).fill('Another draft');
-    // In the rail the confirmation opens beside it; Escape keeps the draft.
-    await sidebar.getByRole('button', { name: 'Start fresh' }).click();
-    await expect(page.getByRole('group', { name: 'Start fresh' })).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(page.getByRole('group', { name: 'Start fresh' })).toHaveCount(0);
-    await expect(page.getByLabel(/^Question/)).toHaveValue('Another draft');
+    await expect(sidebar.getByRole('button', { name: 'Sign out' })).toBeVisible();
     await page.keyboard.press('Control+b');
     await expect.poll(() => sidebar.evaluate((el) => el.getBoundingClientRect().width)).toBe(208);
 
-    // A short window with the confirmation open: the sidebar scrolls to Settings and Sign out.
-    await page.setViewportSize({ width: 1280, height: 380 });
-    await sidebar.getByRole('button', { name: 'Start fresh' }).click();
-    await expect(sidebar.getByRole('group', { name: 'Start fresh' })).toBeVisible();
-    // Scroll as a user can (the wheel), not programmatically, which also moves hidden overflow.
-    const settings = sidebar.getByRole('link', { name: 'Settings' });
-    await sidebar.getByRole('navigation', { name: 'Main' }).hover();
-    await page.mouse.wheel(0, 600);
-    await expect(settings).toBeInViewport({ ratio: 1 });
-    await expect(sidebar.getByRole('button', { name: 'Sign out' })).toBeInViewport();
+    // A short window still reaches Settings and Sign out.
+    await page.setViewportSize({ width: 1280, height: 260 });
+    await expect(sidebar.getByRole('link', { name: 'Settings' })).toBeInViewport({ ratio: 1 });
+    await expect(sidebar.getByRole('button', { name: 'Sign out' })).toBeInViewport({ ratio: 1 });
   });
 
   test('390 × 844: no top bar or sidebar, the bottom bar shows, and signing out is in Settings', async ({ page }) => {
@@ -907,7 +931,7 @@ test.describe('Sidebar shell (report-modes flag on)', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Your symbols' })).toBeVisible({ timeout: 15_000 });
     await expect(page.locator('header')).toHaveCount(0);
     await expect(page.getByRole('complementary', { name: 'Sidebar' })).toBeHidden();
-    const bottom = page.getByRole('navigation').filter({ has: page.getByRole('link', { name: 'Settings' }) }).last();
+    const bottom = page.getByRole('navigation', { name: 'Main' });
     await expect(bottom).toBeVisible();
     await bottom.getByRole('link', { name: 'Settings' }).click();
     await expect(page.getByRole('main').getByRole('button', { name: /Terminate Session/i })).toBeVisible();
@@ -923,34 +947,32 @@ for (const [device, width, height] of [
 
     const home = (page: Page) => page.getByRole('heading', { level: 1, name: 'Your symbols' });
     const report = (page: Page, symbol: string) => page.getByRole('heading', { level: 1, name: symbol, exact: true });
-    const terminal = (page: Page) => page.getByRole('link', { name: 'Terminal', exact: true });
-
-    /** Settings, then the home page through Terminal, then the MSFT run from its row. */
+    /** Settings, then the home page through Research, then the MSFT run from its row. */
     async function openFromHome(page: Page) {
       await installFinishedRuns(page);
       await page.goto('/app/settings/profile');
-      await terminal(page).click();
+      await section(page, 'Research').click();
       await page.getByRole('link', { name: 'MSFT', exact: true }).click();
       await expect(report(page, 'MSFT')).toBeVisible({ timeout: 15_000 });
     }
 
-    test('Terminal and ← Symbols leave a run for the symbols, and each is one Back step', async ({ page }) => {
+    test('Research in the sidebar and in the path leave a run for the symbols, and each is one Back step', async ({ page }) => {
       await openFromHome(page);
-      await terminal(page).click();
+      await section(page, 'Research').click();
       await expect(home(page)).toBeVisible();
       await page.goBack();
       await expect(report(page, 'MSFT')).toBeVisible();
-      await page.getByRole('link', { name: 'Symbols', exact: true }).click();
+      await pathLink(page, 'Research').click();
       await expect(home(page)).toBeVisible();
 
       // Leaving research from the symbols and returning shows the symbols; from a run, the run.
-      await page.getByRole('link', { name: 'Settings', exact: true }).click();
-      await terminal(page).click();
+      await section(page, 'Settings').click();
+      await section(page, 'Research').click();
       await expect(home(page)).toBeVisible();
       await page.getByRole('link', { name: 'MSFT', exact: true }).click();
       await expect(report(page, 'MSFT')).toBeVisible();
-      await page.getByRole('link', { name: 'Settings', exact: true }).click();
-      await terminal(page).click();
+      await section(page, 'Settings').click();
+      await section(page, 'Research').click();
       await expect(report(page, 'MSFT')).toBeVisible();
     });
 
@@ -960,7 +982,7 @@ for (const [device, width, height] of [
         route.request().method() === 'POST' ? route.fulfill({ status: 202, json: msReviewRunV3 }) : route.fallback(),
       );
       await page.goto('/app/settings/profile');
-      await terminal(page).click();
+      await section(page, 'Research').click();
       await page.getByLabel(/US equity symbol/i).fill('MS');
       await page.getByLabel(/US equity symbol/i).press('Enter');
       await expect(report(page, 'MS')).toBeVisible({ timeout: 15_000 });
@@ -1060,7 +1082,7 @@ for (const [device, width, height] of [
       );
       await page.goto('/app/research/missing');
       await expect(page.getByText('Failed to load research run.')).toBeVisible({ timeout: 30_000 });
-      await page.getByRole('link', { name: 'Symbols', exact: true }).click();
+      await pathLink(page, 'Research').click();
       await expect(home(page)).toBeVisible();
     });
 

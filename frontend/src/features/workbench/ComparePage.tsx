@@ -5,6 +5,7 @@ import { LineChart, MicroLabel, Panel, PanelHeader } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
 import { SURVIVORSHIP_LABEL, type Experiment } from '../../types/experiments';
 import MetricsTable from './MetricsTable';
+import WorkbenchShell from './WorkbenchShell';
 import { describeStrategy, num } from './format';
 
 const ASSUMPTIONS: [string, (e: Experiment) => string][] = [
@@ -48,22 +49,13 @@ export default function ComparePage() {
     })),
   });
 
-  const back = (
-    // The picks come back with it, ready to change.
-    <Link
-      to={ids.length ? `/app/workbench?pick=${ids.join(',')}` : '/app/workbench'}
-      className="text-xs font-label uppercase tracking-widest text-outline hover:text-on-surface"
-    >
-      ← Workbench
-    </Link>
-  );
+  // The picks go back with it, ready to change.
   const shell = (body: React.ReactNode) => (
-    <div className="w-full max-w-5xl mx-auto px-4 md:px-6 flex flex-col gap-6">
-      {back}
+    <WorkbenchShell current="Compare" pick={ids.join(',')}>
       <h1 className="text-2xl font-extrabold tracking-tight text-primary">Compare experiments</h1>
       <p className="text-sm text-on-surface font-body border-l-2 border-outline pl-3">{SURVIVORSHIP_LABEL}</p>
       {body}
-    </div>
+    </WorkbenchShell>
   );
 
   if (!valid) return shell(<p className="text-sm font-body">Choose 2 to 4 experiments to compare.</p>);

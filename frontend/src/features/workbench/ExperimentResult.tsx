@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   deleteExperiment,
   experimentPollInterval,
@@ -20,6 +20,7 @@ import type {
 import FindingsPanel from './FindingsPanel';
 import MetricsTable from './MetricsTable';
 import TradesTable from './TradesTable';
+import WorkbenchShell from './WorkbenchShell';
 import { describeStrategy, num, pct } from './format';
 
 const ACTION =
@@ -170,19 +171,7 @@ export default function ExperimentResult() {
 }
 
 function Shell({ children }: { children: ReactNode }) {
-  // The comparison picks on the list this was opened from.
-  const pick = (useLocation().state as { pick?: string | null } | null)?.pick;
-  return (
-    <div className="w-full max-w-5xl mx-auto px-4 md:px-6 flex flex-col gap-6">
-      <Link
-        to={pick ? `/app/workbench?pick=${pick}` : '/app/workbench'}
-        className="text-xs font-label uppercase tracking-widest text-outline hover:text-on-surface"
-      >
-        ← Workbench
-      </Link>
-      {children}
-    </div>
-  );
+  return <WorkbenchShell current="Experiment result">{children}</WorkbenchShell>;
 }
 
 function Header({ experiment }: { experiment: Experiment }) {

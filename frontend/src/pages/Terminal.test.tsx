@@ -74,10 +74,8 @@ describe('Terminal shell', () => {
     renderTerminal('/app/research', new QueryClient());
     expect(screen.queryByRole('banner')).not.toBeInTheDocument();
     const sidebar = screen.getByRole('complementary', { name: 'Sidebar' });
-    for (const name of ['New research', 'Start fresh', 'Sign out']) {
-      expect(within(sidebar).getByRole('button', { name })).toBeInTheDocument();
-    }
-    expect(within(sidebar).getByRole('link', { name: 'Terminal' })).toBeInTheDocument();
+    expect(within(sidebar).getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
+    expect(within(sidebar).getByRole('link', { name: 'Research' })).toBeInTheDocument();
     expect(within(sidebar).getByRole('link', { name: 'Settings' })).toBeInTheDocument();
     expect(within(sidebar).getByText('a@b.c')).toBeInTheDocument();
     expect(within(sidebar).getByText('Vantage')).toBeInTheDocument();
@@ -92,9 +90,7 @@ describe('Terminal shell', () => {
 
     screen.getByRole('button', { name: 'Expand sidebar' }).focus();
     await userEvent.tab();
-    expect(screen.getByRole('button', { name: 'New research' })).toHaveFocus();
-    await userEvent.tab();
-    expect(within(sidebar).getByRole('link', { name: 'Terminal' })).toHaveFocus();
+    expect(within(sidebar).getByRole('link', { name: 'Research' })).toHaveFocus();
   });
 
   it('opens collapsed when the stored preference says so', () => {

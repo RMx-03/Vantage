@@ -3,7 +3,7 @@ import { useAuth } from '../../context/AuthContext';
 import { forgetLastRun } from '../../lib/tabState';
 
 /**
- * New research: forget the open run (so Terminal opens the blank search too) and open a blank,
+ * New research: forget the open run (so Research opens the blank search too) and open a blank,
  * focused search. A new history entry, so Back returns to the run, unless home is already open.
  */
 export function useNewResearch() {

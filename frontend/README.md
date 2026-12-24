@@ -62,9 +62,10 @@ Results use only the backend contract states: `informational`, `review`, `insuff
 | `/verify-email` | Confirms the token from a verification email |
 | `/reset-password` | Sets a new password from a reset email |
 | `/app` | redirects to `/app/research` |
-| `/app/research` | Research terminal, empty |
+| `/app/research` | Research home: search, your symbols and the company list |
 | `/app/research/:runId` | A specific run — shareable |
-| `/app/workbench` | Research workbench: experiment form, plan preview, history (flag only) |
+| `/app/workbench` | Your experiments: open, pick to compare, or start a new one (flag only) |
+| `/app/workbench/new` | Experiment form and plan preview (flag only) |
 | `/app/workbench/:id` | One simulation result, with replay and CSV/JSON export (flag only) |
 | `/app/workbench/compare?ids=` | 2 to 4 results side by side (flag only) |
 | `/app/settings` | redirects to `/app/settings/profile` |
@@ -73,7 +74,8 @@ Results use only the backend contract states: `informational`, `review`, `insuff
 
 Navigation destinations live in one place: `src/components/nav/navItems.ts`.
 Add a destination there and both the sidebar and the mobile bottom bar pick it
-up. Items with `to: null` render as disabled placeholders for destinations not built yet.
+up. The navigation holds places only; a page's own actions, such as New experiment, sit on that page.
+Every page starts with the path to it (`src/components/nav/Breadcrumb.tsx`), and the earlier steps are the way back.
 
 ## Research workbench
 

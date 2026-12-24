@@ -12,7 +12,9 @@ import ResearchError from './ResearchError';
 import SymbolSearchForm from './SymbolSearchForm';
 import ResearchStatusStrip from './ResearchStatusStrip';
 import { recentSymbols } from './runChrome';
+import Breadcrumb from '../../components/nav/Breadcrumb';
 import { Drawer } from '../../components/ui';
+import { formatUtcDate } from './dateFormatters';
 import { lazy, Suspense } from 'react';
 import { reportModesEnabled } from '../../lib/flags';
 import { isReportMode } from '../../lib/displayPreferences';
@@ -60,9 +62,8 @@ export default function ResearchWorkspace() {
 
 function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
   const [symbolInput, setSymbolInput] = useState('');
-  const [blankCount, setBlankCount] = useState(0);
   const { runId } = useParams<{ runId?: string }>();
-  // The bare route is home. Arriving there from outside research (Terminal from Settings or the
+  // The bare route is home. Arriving there from outside research (Research from Settings or the
   // Workbench) reopens the run this tab left open; from a run it shows home. So the target is
   // decided once, as this workspace mounts, and rendered by it, so that a pending run and the
   // session's choices survive the hop. Home marks its own history entry (state.blank): Back,
@@ -207,14 +208,11 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
   // The page a run was started from gives way to its progress; any other page stays as it is.
   const starting = mutation.isPending && mutation.context?.startedOn === pathname;
 
-  // New research and Start fresh (research bar, sidebar or Settings) arrive with an empty search;
+  // New research and Start fresh (the old report's button, Settings) arrive with an empty search;
   // Back or Forward to that page keep whatever was typed since.
   if (prevLocationKey !== locationKey) {
     setPrevLocationKey(locationKey);
-    if (blankRequested && navigationType !== 'POP') {
-      setSymbolInput('');
-      setBlankCount((n) => n + 1);
-    }
+    if (blankRequested && navigationType !== 'POP') setSymbolInput('');
   }
   if (prevPathname !== pathname) {
     setPrevPathname(pathname);
@@ -267,6 +265,9 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
   if (!runId && redirectTo) return <Navigate to={redirectTo} replace />;
 
   if (reportModesEnabled()) {
+    const runLabel = !selectedRun
+      ? 'Run'
+      : [selectedRun.symbol, selectedRun.as_of && formatUtcDate(selectedRun.as_of)].filter(Boolean).join(' · ');
     const newRunState = (
       <>
         {mutation.isPending && (
@@ -292,6 +293,15 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
         data-home-fit={atHome || undefined}
         className="w-full px-6 flex flex-col gap-3 outline-none data-home-fit:h-full has-[[data-report-fit]]:h-full has-[[data-report-fit]]:min-h-0"
       >
+        <Breadcrumb
+          // The link goes away with the page it leaves; keep the keyboard at the top of this one.
+          path={
+            runId
+              ? [{ label: 'Research', to: '/app/research', onClick: () => shellRef.current?.focus({ preventScroll: true }) }]
+              : []
+          }
+          current={runId ? runLabel : 'Research'}
+        />
         <WorkspaceBar
           value={symbolInput}
           onChange={setSymbolInput}
@@ -302,7 +312,6 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
           valid={isValidSymbol}
           inputRef={searchRef}
           onViewHistory={historyPanel.show}
-          onSymbols={runId ? () => shellRef.current?.focus({ preventScroll: true }) : undefined}
         />
         {/* Keyed on the route, not the loaded run, so opening a run never flashes the symbols. */}
         {!runId && (
@@ -319,8 +328,7 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
                   // The row that held focus unmounts; keep the keyboard at the top of this page.
                   onOpened={() => shellRef.current?.focus({ preventScroll: true })}
                 />
-                {/* Remounted by a new blank search, to take up what Start fresh has reset. */}
-                <CompanyList key={blankCount} ownerId={ownerId} onPick={pickSymbol} />
+                <CompanyList ownerId={ownerId} onPick={pickSymbol} />
               </>
             )}
           </>
