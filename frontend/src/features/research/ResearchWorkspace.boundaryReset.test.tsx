@@ -21,6 +21,7 @@ vi.mock('../../api/researchRuns', () => ({
   createResearchRun: vi.fn(),
   getResearchRun: vi.fn(async (id: string) => ({ ...msReviewRunV3, run_id: id })),
   listResearchRuns: vi.fn(async () => ({ items: [], next_cursor: null })),
+  listSymbols: vi.fn(async () => []),
 }));
 
 describe('ResearchWorkspace error boundary', () => {

@@ -1,63 +1,31 @@
-import { useId, type ComponentProps } from 'react';
-import { MicroLabel } from '../../../components/ui';
-import type SymbolSearchForm from '../SymbolSearchForm';
+import { useId, type ComponentProps, type FormEvent } from 'react';
+import SymbolSearch from '../SymbolSearch';
 
-/**
- * The research page's search bar, with or without a run open. It takes the legacy form's
- * props, so the workspace drives both with the same state and validation.
- */
+/** The research page's search bar, with or without a run open. */
 export default function WorkspaceBar({
-  value,
-  onChange,
   onSubmit,
-  recent,
-  onPickRecent,
   submitting,
-  valid,
-  inputRef,
   onViewHistory,
-}: ComponentProps<typeof SymbolSearchForm> & {
+  ...search
+}: Omit<ComponentProps<typeof SymbolSearch>, 'id'> & {
+  onSubmit: (e: FormEvent) => void;
+  submitting: boolean;
   onViewHistory: () => void;
 }) {
   const inputId = useId();
   return (
     <form onSubmit={onSubmit} className="flex flex-wrap items-center gap-x-3 gap-y-2 shrink-0">
-      <label htmlFor={inputId} className="text-[10px] font-label text-outline uppercase tracking-widest">
-        US equity symbol
+      <label htmlFor={inputId} className="max-sm:sr-only text-[10px] font-label text-outline uppercase tracking-widest">
+        Ticker or company
       </label>
-      <div className="bg-surface-container-low border border-outline-variant focus-within:border-primary transition-colors w-48">
-        <input
-          id={inputId}
-          ref={inputRef}
-          type="text"
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder="e.g. AAPL, MSFT"
-          className="w-full bg-transparent border-none focus:outline-none focus:ring-0 text-on-surface font-label text-sm px-3 h-9 placeholder:text-outline-variant"
-        />
-      </div>
+      <SymbolSearch id={inputId} {...search} />
       <button
         type="submit"
-        disabled={!valid || submitting}
+        disabled={!search.valid || submitting}
         className="bg-primary text-on-primary font-bold px-5 h-9 hover:opacity-90 transition-opacity uppercase tracking-widest text-[11px] disabled:opacity-50 disabled:cursor-not-allowed"
       >
         Run research
       </button>
-      {recent.length > 0 && (
-        <>
-          <MicroLabel>Recent:</MicroLabel>
-          {recent.map((sym) => (
-            <button
-              key={sym}
-              type="button"
-              onClick={() => onPickRecent(sym)}
-              className="font-label text-[10px] text-primary uppercase hover:text-on-surface transition-colors"
-            >
-              ${sym}
-            </button>
-          ))}
-        </>
-      )}
       <button
         type="button"
         onClick={onViewHistory}

@@ -729,6 +729,105 @@ def test_last_close_is_the_latest_stored_adjusted_close_of_a_succeeded_run(
     assert listed == {"DONE": 148.5, "NOBARS": None, "RUNNING": None, "FAILED": None}
 
 
+def test_symbols_give_each_symbol_its_newest_and_newest_completed_run(
+    repo: ResearchRunRepository,
+    user_id: UUID,
+    other_user_id: UUID,
+    versions: VersionInfo,
+    valid_snapshot,
+) -> None:
+    market, news, sources = valid_snapshot
+
+    def metric(key: str, value: float) -> ResearchMetric:
+        return ResearchMetric(
+            key=key,
+            label=key,
+            value=value,
+            unit="ratio",
+            window_sessions=1,
+            as_of=datetime.now(UTC),
+            calculation_version=versions.metrics,
+            quality=ComponentQuality.FRESH,
+        )
+
+    def create(symbol: str, owner: UUID = user_id):
+        return repo.create_running(user_id=owner, symbol=symbol, versions=versions)
+
+    def succeed(symbol: str, close: float):
+        run = create(symbol)
+        bars = [market.bars[0].model_copy(update={"adjusted_close": close})]
+        repo.save_snapshot(
+            run.id, user_id, market.model_copy(update={"bars": bars}), news, sources
+        )
+        repo.finalize_success(
+            internal_id=run.id,
+            user_id=user_id,
+            research_status=ResearchStatus.REVIEW,
+            as_of=market.as_of,
+            reasons=[],
+            metrics=[metric("return_1_session", 0.01), metric("max_drawdown_20", -0.2)],
+            data_quality=DataQuality(
+                overall=OverallQuality.SUFFICIENT,
+                prices=ComponentQuality.STALE,
+                news=ComponentQuality.FRESH,
+                model=ModelQuality.HEALTHY,
+            ),
+            warnings=[],
+            summary="All good",
+            model_info=None,
+            interpretation=None,
+        )
+        return run
+
+    def fail(run) -> None:
+        repo.fail_if_running(
+            public_id=run.public_id,
+            error_code=RUN_INTERRUPTED,
+            error_message_safe=RUN_INTERRUPTED_MESSAGE,
+            now=datetime.now(UTC),
+        )
+
+    succeed("AAPL", 140.0)
+    aapl = succeed("AAPL", 150.0)
+    never = create("NEVER")
+    fail(never)
+    msft = succeed("MSFT", 400.0)
+    aapl_newer = create("AAPL")
+    fail(aapl_newer)
+    create("TSLA", owner=other_user_id)
+
+    symbols = repo.list_symbols_owned(user_id=user_id)
+
+    assert [(s.symbol, s.run_count) for s in symbols] == [
+        ("AAPL", 3),
+        ("MSFT", 1),
+        ("NEVER", 1),
+    ]
+    first, second, third = symbols
+    assert first.newest.run_id == aapl_newer.public_id
+    assert first.newest.workflow_status == WorkflowStatus.FAILED
+    assert first.completed is not None
+    assert first.completed.run_id == aapl.public_id
+    assert first.completed.as_of == market.as_of
+    assert first.completed.research_status == ResearchStatus.REVIEW
+    assert first.completed.last_close == 150.0
+    assert first.completed.price_quality == ComponentQuality.STALE
+    assert [m.key for m in first.completed.returns] == ["return_1_session"]
+    assert second.completed is not None
+    assert second.completed.run_id == second.newest.run_id == msft.public_id
+    assert third.newest.run_id == never.public_id
+    assert third.completed is None
+
+
+def test_symbols_are_not_cut_off(
+    repo: ResearchRunRepository, user_id: UUID, versions: VersionInfo
+) -> None:
+    for i in range(60):
+        repo.create_running(user_id=user_id, symbol=f"SYM{i}", versions=versions)
+    symbols = [s.symbol for s in repo.list_symbols_owned(user_id=user_id)]
+    assert symbols == [f"SYM{i}" for i in reversed(range(60))]
+
+
 def test_absent_interpretation_and_snapshot_map_to_null(
     repo: ResearchRunRepository, running_run, user_id: UUID
 ) -> None:

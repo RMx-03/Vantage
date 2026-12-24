@@ -17,6 +17,7 @@ vi.mock('../../api/researchRuns', () => ({
   createResearchRun: vi.fn(),
   getResearchRun: vi.fn(() => new Promise(() => {})),
   listResearchRuns: vi.fn(async () => ({ items: [], next_cursor: null })),
+  listSymbols: vi.fn(async () => []),
 }));
 
 describe('ResearchWorkspace when the report chunk fails to load', () => {

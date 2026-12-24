@@ -918,6 +918,47 @@ def test_list_owned_pagination(
     assert len(p2_data["items"]) >= 1
 
 
+def test_symbols_lists_the_owners_symbols_and_nobody_elses(
+    client: TestClient,
+    executor: RunExecutor,
+    auth_headers: dict,
+    other_auth_headers: dict,
+) -> None:
+    for sym in ["MSFT", "GOOGL", "MSFT"]:
+        run = _complete(client, executor, auth_headers, sym)
+
+    response = client.get("/api/v1/research-runs/symbols", headers=auth_headers)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert [(s["symbol"], s["run_count"]) for s in body] == [("MSFT", 2), ("GOOGL", 1)]
+    completed = body[0]["completed"]
+    assert completed["run_id"] == body[0]["newest"]["run_id"] == run["run_id"]
+    assert completed["last_close"] == run["last_close"]
+    assert {m["key"] for m in completed["returns"]} == {
+        "return_1_session",
+        "return_5_sessions",
+        "return_20_sessions",
+        "excess_return_20_vs_spy",
+    }
+    other = client.get("/api/v1/research-runs/symbols", headers=other_auth_headers)
+    assert other.json() == []
+
+
+def test_symbols_requires_a_session(client: TestClient) -> None:
+    app.dependency_overrides.pop(get_current_user)
+    assert client.get("/api/v1/research-runs/symbols").status_code == 401
+
+
+def test_symbols_expires_orphaned_running_runs(
+    client: TestClient, auth_headers: dict, tracking_repo, service, test_user_id: UUID
+) -> None:
+    run_id = _orphan(tracking_repo, service, test_user_id)
+    [item] = client.get("/api/v1/research-runs/symbols", headers=auth_headers).json()
+    assert item["newest"]["run_id"] == str(run_id)
+    assert item["newest"]["workflow_status"] == "failed"
+
+
 def test_legacy_analyze_endpoint_is_absent(
     client: TestClient, auth_headers: dict
 ) -> None:

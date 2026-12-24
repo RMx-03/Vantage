@@ -37,6 +37,7 @@ export default function App() {
             >
               <Route index element={<Navigate to="research" replace />} />
               <Route path="research" element={<ResearchWorkspace />} />
+              <Route path="research/symbols" element={<ResearchWorkspace />} />
               <Route path="research/:runId" element={<ResearchWorkspace />} />
               {workbenchEnabled() && (
                 <>

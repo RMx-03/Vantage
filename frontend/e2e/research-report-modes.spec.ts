@@ -1,6 +1,8 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { msReviewRunV3, msftInformationalRunV3 } from '../src/test/fixtures';
+import type { ResearchRun } from '../src/types/research';
 import { msftPriceWindowFixture, priceWindowFixture } from '../src/test/priceBars';
+import { toSymbols } from '../src/test/symbols';
 import { mockAuth } from './authMocks';
 
 // Runs only in the `report-modes` project: a dev server on :5174 with the flag on.
@@ -11,6 +13,10 @@ const section = (page: Page, name: string) =>
 /** A step back in the path at the top of the page. */
 const pathLink = (page: Page, name: string) =>
   page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name });
+
+/** The symbols these runs (newest first) give. Installed after the run routes, whose pattern also matches it. */
+const mockSymbols = (page: Page, runs: ResearchRun[]) =>
+  page.route('**/api/v1/research-runs/symbols', (route) => route.fulfill({ json: toSymbols(runs) }));
 
 async function installMocks(page: Page) {
   await mockAuth(page);
@@ -55,6 +61,7 @@ async function installMocks(page: Page) {
           },
     );
   });
+  await mockSymbols(page, [msReviewRunV3, msftInformationalRunV3]);
   return { finish: () => (finished = true) };
 }
 
@@ -82,14 +89,14 @@ test.describe('Research report, mode D (report-modes flag on, route-mocked)', ()
 
     // No run open: the user's own symbols.
     await expect(page.getByRole('heading', { level: 1, name: 'Your symbols' })).toBeVisible();
-    await page.getByLabel(/US equity symbol/i).fill('MS');
-    await page.getByLabel(/US equity symbol/i).press('Enter');
+    await page.getByLabel('Ticker or company').fill('MS');
+    await page.getByLabel('Ticker or company').press('Enter');
 
     // The first wait may include the dev server building the lazy report chunk.
     await expect(page.getByText('Running research analysis for MS…')).toBeVisible({ timeout: 15_000 });
     await expect(page).toHaveURL(/\/app\/research\/[0-9a-f-]+/i);
     // The search bar never unmounts, so it keeps the focus; one status speaks.
-    await expect(page.getByLabel(/US equity symbol/i)).toBeFocused();
+    await expect(page.getByLabel('Ticker or company')).toBeFocused();
     await expect(page.getByRole('status')).toHaveCount(1);
     created.finish();
 
@@ -207,6 +214,7 @@ async function installFinishedRuns(page: Page) {
       ),
     }),
   );
+  await mockSymbols(page, [msReviewRunV3, msftInformationalRunV3]);
 }
 
 /**
@@ -544,7 +552,7 @@ test.describe('Research report, in-app navigation (report-modes flag on)', () =>
     const modes = page.getByRole('group', { name: 'Report mode' });
     await modes.getByRole('button', { name: 'Quadrants' }).click();
 
-    await page.getByLabel(/US equity symbol/i).fill('MSFT');
+    await page.getByLabel('Ticker or company').fill('MSFT');
     await page.getByRole('button', { name: /Run research/i }).click();
     await expect(page.getByText(/Running research analysis for MSFT/)).toBeVisible();
 
@@ -625,16 +633,17 @@ const rowsInView = (list: Locator) =>
     }).length;
   });
 
-/** Ten researched symbols (the most the home page lists) and 300 companies. */
+/** 37 researched symbols, of which the home page lists six, and 300 companies. */
 async function installFullHome(page: Page) {
   await installFinishedRuns(page);
-  const items = Array.from({ length: 10 }, (_, i) => ({
-    ...msftInformationalRunV3,
-    symbol: i ? `SYM${i}` : 'MSFT',
-    run_id: i ? `00000000-0000-4000-8000-0000000001${i}0` : msftInformationalRunV3.run_id,
-  }));
-  await page.route('**/api/v1/research-runs?*', (route) => route.fulfill({ json: { items, next_cursor: null } }));
-  await page.route('**/api/v1/research-runs', (route) => route.fulfill({ json: { items, next_cursor: null } }));
+  await mockSymbols(
+    page,
+    Array.from({ length: 37 }, (_, i) => ({
+      ...msftInformationalRunV3,
+      symbol: i ? `SYM${i}` : 'MSFT',
+      run_id: i ? `00000000-0000-4000-8000-0000000001${String(i).padStart(2, '0')}` : msftInformationalRunV3.run_id,
+    })),
+  );
   await page.route('**/api/v1/companies', (route) =>
     route.fulfill({
       json: {
@@ -670,19 +679,19 @@ test.describe('Company list on the research home (report-modes flag on)', () => 
       expect(fit.page, 'the page does not scroll').toBeLessThanOrEqual(0);
       expect(fit.main, 'main does not scroll').toBeLessThanOrEqual(0);
       expect(fit.horizontal, 'nothing scrolls sideways').toEqual([]);
-      expect(await rowsInView(symbols(page)), 'symbols in view').toBeGreaterThanOrEqual(3);
+      expect(await rowsInView(symbols(page)), 'symbols in view').toBe(6);
       expect(await rowsInView(companies(page)), 'companies in view').toBeGreaterThanOrEqual(3);
       await expect(page.getByText(/Source: SEC/)).toBeInViewport({ ratio: 1 });
       await info.attach('home', { body: await page.screenshot(), contentType: 'image/png' });
 
-      const bar = await page.getByLabel(/US equity symbol/i).boundingBox();
+      const bar = await page.getByLabel('Ticker or company').boundingBox();
       await companies(page).getByRole('row').nth(5).hover();
       await page.mouse.wheel(0, 900);
       await expect(companies(page).getByRole('button', { name: 'TAA', exact: true })).not.toBeInViewport();
       await expect(companies(page).getByRole('columnheader', { name: 'Ticker' })).toBeInViewport();
-      await symbols(page).getByRole('link', { name: 'SYM9' }).scrollIntoViewIfNeeded();
+      await symbols(page).getByRole('link', { name: 'SYM5' }).scrollIntoViewIfNeeded();
       await expect(symbols(page).getByRole('columnheader', { name: 'Symbol' })).toBeInViewport();
-      expect(await page.getByLabel(/US equity symbol/i).boundingBox()).toEqual(bar);
+      expect(await page.getByLabel('Ticker or company').boundingBox()).toEqual(bar);
     });
   }
 
@@ -696,8 +705,8 @@ test.describe('Company list on the research home (report-modes flag on)', () => 
     );
     await page.goto('/app/research');
     await expect(companies(page).getByRole('button', { name: 'TAA', exact: true })).toBeVisible({ timeout: 15_000 });
-    await page.getByLabel(/US equity symbol/i).fill('MS');
-    await page.getByLabel(/US equity symbol/i).press('Enter');
+    await page.getByLabel('Ticker or company').fill('MS');
+    await page.getByLabel('Ticker or company').press('Enter');
     await expect(page.getByText('Failed to complete research run')).toBeVisible();
     await page.getByText(/Source: SEC/).scrollIntoViewIfNeeded();
     await expect(page.getByText(/Source: SEC/)).toBeInViewport({ ratio: 1 });
@@ -720,7 +729,7 @@ test.describe('Company list on the research home (report-modes flag on)', () => 
     const posts: string[] = [];
     page.on('request', (r) => r.method() === 'POST' && r.url().includes('research-runs') && posts.push(r.url()));
     await page.goto('/app/research');
-    const box = page.getByLabel(/US equity symbol/i);
+    const box = page.getByLabel('Ticker or company');
     await companies(page).getByRole('searchbox').fill('bank');
     await companies(page).getByRole('row').nth(3).hover();
     await page.mouse.wheel(0, 700);
@@ -756,6 +765,84 @@ test.describe('Company list on the research home (report-modes flag on)', () => 
   });
 });
 
+test.describe('Every symbol and the search box (report-modes flag on)', () => {
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ]) {
+    test(`${width} × ${height}: every symbol is one click from home, and Back returns to the same place`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await installFullHome(page);
+      await page.goto('/app/research');
+      const box = page.getByLabel('Ticker or company');
+      const all = page.getByRole('link', { name: 'View all 37' });
+      await expect(all).toBeInViewport({ ratio: 1, timeout: 15_000 });
+      await expect(symbols(page).getByRole('row')).toHaveCount(7);
+      const before = await box.boundingBox();
+
+      await all.click();
+      await expect(page).toHaveURL(/\/app\/research\/symbols$/);
+      await expect(symbols(page).getByRole('row')).toHaveCount(26);
+      expect(await box.boundingBox(), 'the search box does not move').toEqual(before);
+      expect((await measureFit(page)).horizontal, 'nothing scrolls sideways').toEqual([]);
+
+      await symbols(page).getByRole('button', { name: 'Symbol' }).click();
+      await symbols(page).getByRole('button', { name: 'Show 12 more' }).click();
+      await expect(symbols(page).getByRole('row')).toHaveCount(38);
+      const last = symbols(page).getByRole('link', { name: 'SYM9', exact: true });
+      await last.scrollIntoViewIfNeeded();
+      const main = page.locator('main');
+      const top = await main.evaluate((el) => el.scrollTop);
+      expect(top).toBeGreaterThan(0);
+      await last.click();
+      await expect(page.getByRole('button', { name: 'Run again' })).toBeVisible({ timeout: 15_000 });
+      await page.goBack();
+      await expect(symbols(page).getByRole('row')).toHaveCount(38);
+      await expect.poll(() => main.evaluate((el) => el.scrollTop)).toBe(top);
+
+      await symbols(page).getByRole('searchbox').fill('sym3');
+      await expect(symbols(page).getByRole('row')).toHaveCount(9);
+      await page.reload();
+      await expect(symbols(page).getByRole('searchbox')).toHaveValue('sym3');
+      await pathLink(page, 'Research').click();
+      await expect(companies(page)).toBeVisible();
+    });
+
+    test(`${width} × ${height}: the search box finds a company and a saved run`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await installFullHome(page);
+      const posts: string[] = [];
+      page.on('request', (r) => r.method() === 'POST' && r.url().includes('research-runs') && posts.push(r.url()));
+      await page.goto('/app/research');
+      await expect(companies(page).getByRole('button', { name: 'TAA', exact: true })).toBeVisible({ timeout: 15_000 });
+      await page.keyboard.press('/');
+      const box = page.getByLabel('Ticker or company');
+      await expect(box).toBeFocused();
+
+      await page.keyboard.type('company 4');
+      const list = page.getByRole('listbox', { name: 'Suggestions' });
+      await expect(list.getByRole('option')).toHaveCount(5);
+      // On top of everything it covers, and inside the window.
+      for (const option of await list.getByRole('option').all()) await option.click({ trial: true });
+      const edge = (await list.boundingBox())!;
+      expect(edge.x).toBeGreaterThanOrEqual(0);
+      expect(edge.x + edge.width).toBeLessThanOrEqual(width);
+      await page.keyboard.press('Enter');
+      await expect(box).toHaveValue('TEA');
+      await expect(list).toHaveCount(0);
+
+      await box.fill('msf');
+      await list.getByRole('option', { name: /MSFT/ }).click();
+      await expect(page.getByRole('heading', { level: 1, name: 'MSFT', exact: true })).toBeVisible({ timeout: 15_000 });
+      await expect(box).toHaveValue('');
+      await page.getByRole('button', { name: 'Run again' }).click();
+      await expect(box).toHaveValue('MSFT');
+      await expect(box).toBeFocused();
+      expect(posts).toEqual([]);
+    });
+  }
+});
+
 test.describe('Research home (report-modes flag on)', () => {
   for (const [width, height] of [
     [1440, 900],
@@ -766,7 +853,7 @@ test.describe('Research home (report-modes flag on)', () => {
       await page.setViewportSize({ width, height });
       const created = await installMocks(page);
       await page.goto('/app/research');
-      const symbol = page.getByLabel(/US equity symbol/i);
+      const symbol = page.getByLabel('Ticker or company');
       await expect(page.getByRole('link', { name: 'MSFT', exact: true })).toBeVisible({ timeout: 15_000 });
       // The table itself fits: no sideways scrolling, even on a phone.
       expect(
@@ -862,7 +949,7 @@ test.describe('Starting fresh (report-modes flag on)', () => {
       route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
     );
     const blank = page.getByRole('heading', { level: 1, name: 'Your symbols' });
-    const symbol = page.getByLabel(/US equity symbol/i);
+    const symbol = page.getByLabel('Ticker or company');
 
     await page.goto(`/app/research/${msReviewRunV3.run_id}`);
     await expect(page.getByRole('heading', { level: 1, name: 'MS', exact: true })).toBeVisible({ timeout: 15_000 });
@@ -983,8 +1070,8 @@ for (const [device, width, height] of [
       );
       await page.goto('/app/settings/profile');
       await section(page, 'Research').click();
-      await page.getByLabel(/US equity symbol/i).fill('MS');
-      await page.getByLabel(/US equity symbol/i).press('Enter');
+      await page.getByLabel('Ticker or company').fill('MS');
+      await page.getByLabel('Ticker or company').press('Enter');
       await expect(report(page, 'MS')).toBeVisible({ timeout: 15_000 });
       await page.goBack();
       await expect(home(page)).toBeVisible();
@@ -1056,8 +1143,8 @@ for (const [device, width, height] of [
         await route.fulfill({ status: 202, json: msReviewRunV3 });
       });
       await page.goto('/app/research');
-      await page.getByLabel(/US equity symbol/i).fill('MS');
-      await page.getByLabel(/US equity symbol/i).press('Enter');
+      await page.getByLabel('Ticker or company').fill('MS');
+      await page.getByLabel('Ticker or company').press('Enter');
       await page.getByRole('button', { name: 'View History' }).click();
       const dialog = page.getByRole('dialog');
       await expect(dialog).toBeVisible();

@@ -25,6 +25,7 @@ from app.domain.research import (
     ResearchRun,
     ResearchRunPage,
     ResearchRunRequest,
+    ResearchSymbol,
 )
 from app.repositories.research_runs import ResearchRunRepository
 from app.services.research_run import ResearchRunService
@@ -92,6 +93,20 @@ def create_run(
         content=jsonable_encoder(accepted),
         headers=headers,
     )
+
+
+# Before "/{run_id}", which would take "symbols" for a run id.
+@router.get("/symbols", response_model=list[ResearchSymbol])
+def list_symbols(
+    user: AuthenticatedUser = Depends(get_current_user),
+    repo: ResearchRunRepository = Depends(get_research_repository),
+    executor: RunExecutor = Depends(get_run_executor),
+) -> list[ResearchSymbol]:
+    """
+    Every symbol the owner has researched, with its newest and newest completed run.
+    """
+    expire_stale_runs(repo, executor, now=datetime.now(UTC), user_id=user.id)
+    return repo.list_symbols_owned(user_id=user.id)
 
 
 @router.get("/{run_id}", response_model=ResearchRun)
