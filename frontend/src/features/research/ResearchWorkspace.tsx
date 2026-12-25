@@ -343,10 +343,11 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
           <>
             {newRunState}
             {!starting && (
-              <>
+              // Below its least height, room for two readable lists, the page scrolls instead.
+              <div className="flex-1 min-h-[30.75rem] flex flex-col gap-3">
                 <SymbolBoard ownerId={ownerId} size={sizeOf('symbols')} {...symbolList} />
                 <CompanyList ownerId={ownerId} size={sizeOf('companies')} onPick={pickSymbol} />
-              </>
+              </div>
             )}
           </>
         )}

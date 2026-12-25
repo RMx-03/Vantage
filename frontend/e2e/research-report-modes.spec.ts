@@ -662,12 +662,14 @@ const rowsInView = (list: Locator) =>
     }).length;
   });
 
-/** 37 researched symbols, of which half of the home page shows at least six, and 300 companies. */
-async function installFullHome(page: Page) {
+const heightOf = async (list: Locator) => (await list.boundingBox())!.height;
+
+/** Researched symbols, by default more than half of the home page shows, and 300 companies. */
+async function installFullHome(page: Page, symbolCount = 37) {
   await installFinishedRuns(page);
   await mockSymbols(
     page,
-    Array.from({ length: 37 }, (_, i) => ({
+    Array.from({ length: symbolCount }, (_, i) => ({
       ...msftInformationalRunV3,
       symbol: i ? `SYM${i}` : 'MSFT',
       run_id: i ? `00000000-0000-4000-8000-0000000001${String(i).padStart(2, '0')}` : msftInformationalRunV3.run_id,
@@ -708,7 +710,8 @@ test.describe('Company list on the research home (report-modes flag on)', () => 
       expect(fit.page, 'the page does not scroll').toBeLessThanOrEqual(0);
       expect(fit.main, 'main does not scroll').toBeLessThanOrEqual(0);
       expect(fit.horizontal, 'nothing scrolls sideways').toEqual([]);
-      expect(await rowsInView(symbols(page)), 'symbols in view').toBeGreaterThanOrEqual(6);
+      expect(Math.abs((await heightOf(symbols(page))) - (await heightOf(companies(page)))), 'the lists are the same height').toBeLessThanOrEqual(1);
+      expect(await rowsInView(symbols(page)), 'symbols in view').toBeGreaterThanOrEqual(4);
       expect(await rowsInView(companies(page)), 'companies in view').toBeGreaterThanOrEqual(3);
       await expect(page.getByText(/Source: SEC/)).toBeInViewport({ ratio: 1 });
       await info.attach('home', { body: await page.screenshot(), contentType: 'image/png' });
@@ -725,6 +728,16 @@ test.describe('Company list on the research home (report-modes flag on)', () => 
       expect(await page.getByLabel('Ticker or company').boundingBox()).toEqual(bar);
     });
   }
+
+  test('a few symbols take only the room they need, and the companies get the rest', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await installFullHome(page, 3);
+    await page.goto('/app/research');
+    await expect(companies(page).getByRole('button', { name: 'TAA', exact: true })).toBeVisible({ timeout: 15_000 });
+    expect(await rowsInView(symbols(page))).toBe(3);
+    expect(await heightOf(symbols(page))).toBeLessThan((await heightOf(companies(page))) / 2);
+    await expect(page.getByText(/Source: SEC/)).toBeInViewport({ ratio: 1 });
+  });
 
   test('a run that cannot start leaves both lists readable', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
