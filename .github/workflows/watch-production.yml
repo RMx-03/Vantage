@@ -1,7 +1,8 @@
 name: Watch production
 
-# GitHub emails whoever last changed this schedule when a run fails. It can start runs late, and it
-# stops them after 60 days without a commit to the repository.
+# A backup, not an uptime monitor: GitHub skips most of these runs (1 of about 15 in the first 8
+# hours) and stops them after 60 days without a commit. It emails whoever last changed the schedule
+# when a run fails.
 on:
   schedule:
     - cron: "7,37 * * * *"

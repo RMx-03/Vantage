@@ -220,6 +220,6 @@ Every push runs four jobs:
 
   It then replays the mocked browser journey against the running containers.
 
-Twice an hour, `watch-production.yml` checks that the deployed site and its database answer. A run that fails means one of them did not.
+`watch-production.yml` checks now and then that the deployed site and its database answer. A run that fails means one of them did not. It asks GitHub for two runs an hour, but GitHub skips most of them, so runs can be hours apart. For prompt alerts, point an uptime monitor at the backend's `/ready`.
 
 CI never contacts a market-data, AI, email, or tracing provider. Checking behaviour against real providers is done by hand.
