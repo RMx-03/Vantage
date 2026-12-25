@@ -3,9 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { hasWorkbenchDraft } from '../features/workbench/draft';
 import { startFresh } from '../lib/tabState';
-
-const BUTTON =
-  'py-2.5 px-6 font-label text-xs tracking-widest uppercase border transition-colors shrink-0';
+import { SettingButton } from './SettingRow';
 
 /**
  * Forgets what this tab remembers (open run, report mode, Workbench draft) and opens a blank,
@@ -36,40 +34,24 @@ export default function StartFresh() {
 
   if (!confirming) {
     return (
-      <button
-        ref={trigger}
-        type="button"
-        onClick={() => (hasWorkbenchDraft(ownerId) ? setConfirming(true) : go())}
-        className={`${BUTTON} border-outline-variant bg-surface-container-low text-on-surface hover:border-outline`}
-      >
+      <SettingButton ref={trigger} onClick={() => (hasWorkbenchDraft(ownerId) ? setConfirming(true) : go())}>
         Start fresh
-      </button>
+      </SettingButton>
     );
   }
   return (
     <div
       role="group"
       aria-label="Start fresh"
-      className="flex flex-col gap-3"
+      className="basis-full flex flex-col gap-2"
       onKeyDown={(e) => e.key === 'Escape' && cancel()}
     >
       <p className="font-body text-xs text-on-surface">Your Workbench draft will be discarded.</p>
       <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          autoFocus
-          onClick={go}
-          className={`${BUTTON} border-error-container text-error hover:bg-error-container/20 hover:border-error`}
-        >
+        <SettingButton autoFocus onClick={go}>
           Discard draft and start fresh
-        </button>
-        <button
-          type="button"
-          onClick={cancel}
-          className={`${BUTTON} border-outline-variant text-on-surface-variant hover:text-on-surface hover:border-outline`}
-        >
-          Cancel
-        </button>
+        </SettingButton>
+        <SettingButton onClick={cancel}>Cancel</SettingButton>
       </div>
     </div>
   );

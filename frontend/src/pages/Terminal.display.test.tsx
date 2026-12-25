@@ -15,14 +15,14 @@ vi.mock('../features/research/ResearchHistory', () => ({
   default: () => <div>history stub</div>,
 }));
 
-const renderTerminal = (route = '/app/settings/display') =>
+const renderTerminal = (route = '/app/settings') =>
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter initialEntries={[route]}>
         <Routes>
           <Route path="/app" element={<Terminal />}>
             <Route path="research" element={<div>Research home</div>} />
-            <Route path="settings/:tab" element={<UserSettingsPanel />} />
+            <Route path="settings" element={<UserSettingsPanel />} />
           </Route>
         </Routes>
       </MemoryRouter>
@@ -41,7 +41,7 @@ describe('Terminal direction colours', () => {
   it('applies the stored theme on mount when the flag is on, and removes it on unmount', () => {
     vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
     localStorage.setItem('vantage:display', '{"direction":"blueorange"}');
-    const { unmount } = renderTerminal('/app/settings/profile');
+    const { unmount } = renderTerminal('/app/settings');
     expect(dir()).toBe('blueorange');
     unmount();
     expect(dir()).toBeUndefined();
@@ -61,10 +61,10 @@ describe('Terminal direction colours', () => {
     }
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <MemoryRouter initialEntries={['/app/settings/profile']}>
+        <MemoryRouter initialEntries={['/app/settings']}>
           <Routes>
             <Route path="/app" element={<><Terminal /><Probe /></>}>
-              <Route path="settings/:tab" element={<UserSettingsPanel />} />
+              <Route path="settings" element={<UserSettingsPanel />} />
             </Route>
           </Routes>
         </MemoryRouter>
@@ -84,14 +84,14 @@ describe('Terminal direction colours', () => {
 
   it('leaves <html> alone when the flag is off, whatever is stored', () => {
     localStorage.setItem('vantage:display', '{"direction":"blueorange"}');
-    renderTerminal('/app/settings/profile');
+    renderTerminal('/app/settings');
     expect(dir()).toBeUndefined();
   });
 
   it('sets no theme for an invalid stored value', () => {
     vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
     localStorage.setItem('vantage:display', '{"direction":"purple"}');
-    renderTerminal('/app/settings/profile');
+    renderTerminal('/app/settings');
     expect(dir()).toBeUndefined();
   });
 

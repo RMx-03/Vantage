@@ -14,8 +14,8 @@ function AppRoutes() {
         <Route index element={<Navigate to="research" replace />} />
         <Route path="research" element={<span>workspace</span>} />
         <Route path="research/:runId" element={<span>workspace</span>} />
-        <Route path="settings" element={<Navigate to="profile" replace />} />
-        <Route path="settings/:tab" element={<span>settings</span>} />
+        <Route path="settings" element={<span>settings</span>} />
+        <Route path="settings/*" element={<Navigate to="/app/settings" replace />} />
       </Route>
     </Routes>
   );
@@ -27,8 +27,9 @@ describe('app routes', () => {
     expect(await screen.findByTestId('pathname')).toHaveTextContent('/app/research');
   });
 
-  it('redirects /app/settings to the profile tab', async () => {
-    render(<MemoryRouter initialEntries={['/app/settings']}><AppRoutes /></MemoryRouter>);
-    expect(await screen.findByTestId('pathname')).toHaveTextContent('/app/settings/profile');
+  it.each(['profile', 'display', 'runs'])('leads the old settings/%s address to the one page', async (tab) => {
+    render(<MemoryRouter initialEntries={[`/app/settings/${tab}`]}><AppRoutes /></MemoryRouter>);
+    expect((await screen.findByTestId('pathname')).textContent).toBe('/app/settings');
+    expect(screen.getByText('settings')).toBeVisible();
   });
 });

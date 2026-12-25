@@ -139,7 +139,7 @@ test.describe('Research Run Browser Journey (first-party auth and API route-mock
     // Leaving through the sidebar and coming back keeps the open run.
     const openUrl = page.url();
     await page.getByRole('link', { name: 'Settings', exact: true }).click();
-    await expect(page).toHaveURL(/\/app\/settings\//);
+    await expect(page).toHaveURL(/\/app\/settings$/);
     await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Research' }).click();
     await expect(page).toHaveURL(openUrl);
     await expect(page.getByText(/Original as of/i)).toBeVisible();
@@ -153,8 +153,9 @@ test.describe('Research Run Browser Journey (first-party auth and API route-mock
     await expect(page.getByText('AI interpretation unavailable', { exact: true })).toBeVisible();
     await expect(page.getByText('20-Session Return')).toBeVisible();
 
-    // 5. Settings run-log regression assertion
+    // 5. The history opened from Settings (by its old address) leads to a run
     await page.goto('/app/settings/runs');
+    await page.getByRole('button', { name: 'Open research history' }).click();
     const row = page.getByRole('link', { name: /AAPL/i }).first();
     await row.click();
     await expect(page).toHaveURL(/\/app\/research\/[0-9a-f-]+/i);

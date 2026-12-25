@@ -27,12 +27,12 @@ vi.mock('../features/research/ResearchHistory', () => ({
   default: () => <div>history stub</div>,
 }));
 
-const renderPanel = (route: string) =>
+const renderPanel = () =>
   renderWithRouter(
     <QueryClientProvider client={new QueryClient()}>
       <UserSettingsPanel />
     </QueryClientProvider>,
-    { route, path: '/app/settings/:tab' },
+    { route: '/app/settings', path: '/app/settings' },
   );
 
 const stored = () => JSON.parse(localStorage.getItem('vantage:display') ?? 'null');
@@ -46,26 +46,27 @@ afterEach(() => {
 describe('UserSettingsPanel › Display (report-modes flag on)', () => {
   const flagOn = () => vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
 
-  it('adds a Display tab that routes to settings/display', () => {
+  it('shows the display settings beside the account', () => {
     flagOn();
-    renderPanel('/app/settings/display');
-    expect(screen.getByRole('link', { name: 'Display' })).toHaveAttribute('href', '/app/settings/display');
-    expect(screen.getByRole('heading', { name: 'Display preferences' })).toBeVisible();
-    expect(screen.getByRole('group', { name: 'Direction colours' })).toBeVisible();
-    expect(screen.getByRole('group', { name: 'Default report mode' })).toBeVisible();
+    renderPanel();
+    const display = within(screen.getByRole('region', { name: 'Display' }));
+    expect(display.getByRole('group', { name: 'Gain and loss colours' })).toBeVisible();
+    expect(display.getByRole('group', { name: 'Report layout' })).toBeVisible();
+    expect(display.getByText('Saved in this browser')).toBeVisible();
+    expect(screen.getByRole('region', { name: 'Account' })).toBeVisible();
   });
 
   it('starts from the defaults when the stored value is invalid', () => {
     flagOn();
     localStorage.setItem('vantage:display', '{"direction":"purple","mode":"Z"}');
-    renderPanel('/app/settings/display');
+    renderPanel();
     expect(screen.getByRole('radio', { name: 'Green / red' })).toBeChecked();
     expect(screen.getByRole('radio', { name: 'Workstation' })).toBeChecked();
   });
 
   it('saves the direction colours', async () => {
     flagOn();
-    renderPanel('/app/settings/display');
+    renderPanel();
     await userEvent.click(screen.getByRole('radio', { name: 'Blue / orange' }));
     expect(screen.getByRole('radio', { name: 'Blue / orange' })).toBeChecked();
     expect(stored()).toEqual({ direction: 'blueorange', mode: 'A' });
@@ -73,7 +74,7 @@ describe('UserSettingsPanel › Display (report-modes flag on)', () => {
 
   it('previews ▲ +1.99% and ▼ −9.52% in each theme', () => {
     flagOn();
-    renderPanel('/app/settings/display');
+    renderPanel();
     for (const [name, dir] of [
       ['Green / red', 'greenred'],
       ['Blue / orange', 'blueorange'],
@@ -89,11 +90,13 @@ describe('UserSettingsPanel › Display (report-modes flag on)', () => {
 
   it('lists the four modes with the screen-size rule', () => {
     flagOn();
-    renderPanel('/app/settings/display');
-    const modes = within(screen.getByRole('group', { name: 'Default report mode' }));
+    renderPanel();
+    const modes = within(screen.getByRole('group', { name: 'Report layout' }));
     expect(modes.getAllByRole('radio').map((r) => r.getAttribute('value'))).toEqual(['A', 'B', 'C', 'D']);
     for (const name of ['Workstation', 'Quadrants', 'Snapshot sheet', 'Stacked']) {
-      expect(modes.getByRole('radio', { name })).toHaveAccessibleDescription(/\w/);
+      const radio = modes.getByRole('radio', { name });
+      expect(radio).toHaveAccessibleDescription(/\w/);
+      expect(radio.closest('label')!.querySelector('svg')).not.toBeNull();
     }
     expect(screen.getByText(/smaller than 1280 × 700 always use Stacked/)).toBeVisible();
   });
@@ -101,7 +104,7 @@ describe('UserSettingsPanel › Display (report-modes flag on)', () => {
   it('saves the default mode, and the report opens in it', async () => {
     flagOn();
     mockViewport(1440, 900);
-    const { unmount } = renderPanel('/app/settings/display');
+    const { unmount } = renderPanel();
     await userEvent.click(screen.getByRole('radio', { name: 'Stacked' }));
     expect(stored()).toEqual({ direction: 'greenred', mode: 'D' });
     unmount();
@@ -119,7 +122,7 @@ describe('UserSettingsPanel › Display (report-modes flag on)', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'Sources' })).toBeInTheDocument();
     first.unmount();
 
-    const panel = renderPanel('/app/settings/display');
+    const panel = renderPanel();
     await userEvent.click(screen.getByRole('radio', { name: 'Workstation' }));
     expect(stored().mode).toBe('A');
     panel.unmount();
@@ -129,10 +132,9 @@ describe('UserSettingsPanel › Display (report-modes flag on)', () => {
 });
 
 describe('UserSettingsPanel › Display (report-modes flag off)', () => {
-  it('has no Display tab, and settings/display redirects like an unknown tab', () => {
-    renderPanel('/app/settings/display');
-    expect(screen.queryByRole('link', { name: 'Display' })).not.toBeInTheDocument();
-    expect(screen.queryByText('Display preferences')).not.toBeInTheDocument();
+  it('has no display settings', () => {
+    renderPanel();
+    expect(screen.queryByRole('region', { name: 'Display' })).not.toBeInTheDocument();
     expect(screen.getByText('operator@example.com')).toBeVisible();
   });
 });
