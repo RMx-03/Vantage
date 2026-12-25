@@ -62,9 +62,10 @@ export function ScrollRows({
   );
 }
 
+// Half of the space the lists share, less half the gap between them: the symbols never outgrow the companies.
 const HEIGHT: Record<HomeList, Record<ListSize, string>> = {
-  symbols: { half: 'shrink-0 max-h-[50%]', full: 'flex-1 min-h-0', bar: 'shrink-0' },
-  companies: { half: 'flex-1 min-h-60', full: 'flex-1 min-h-0', bar: 'shrink-0' },
+  symbols: { half: 'shrink-0 max-h-[calc(50%-0.375rem)]', full: 'flex-1 min-h-0', bar: 'shrink-0' },
+  companies: { half: 'flex-1 min-h-0', full: 'flex-1 min-h-0', bar: 'shrink-0' },
 };
 
 /** One of the research home's two lists: its title bar, with the filter and the button that changes its size, and its body. */
