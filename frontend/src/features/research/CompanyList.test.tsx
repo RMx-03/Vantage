@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { startFresh } from '../../lib/tabState';
+import { keepListPlace } from '../../lib/tabState';
 import { ApiError } from '../../api/researchRuns';
 import { listCompanies } from '../../api/companies';
 import CompanyList from './CompanyList';
@@ -185,7 +185,8 @@ describe('CompanyList', () => {
     await waitFor(() => expect(scroller().scrollTop).toBe(6000));
     second.unmount();
 
-    startFresh('user-a');
+    sessionStorage.clear();
+    keepListPlace('companies', null);
     const fresh = list('user-a', first.client);
     expect(filter()).toHaveValue('');
     expect(scroller().scrollTop).toBe(0);

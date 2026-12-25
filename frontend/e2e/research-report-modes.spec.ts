@@ -532,7 +532,7 @@ test.describe('Settings (report-modes flag on)', () => {
     [1280, 800],
     [390, 844],
   ]) {
-    test(`${width} × ${height}: one page, with the password form open and the history over it`, async ({ page }, info) => {
+    test(`${width} × ${height}: one page, with the password form open`, async ({ page }, info) => {
       await page.setViewportSize({ width, height });
       await installFinishedRuns(page);
       // An address from when Settings had tabs.
@@ -544,16 +544,6 @@ test.describe('Settings (report-modes flag on)', () => {
       expect(fit.horizontal, 'nothing scrolls sideways').toEqual([]);
       if (width > 1000) expect(fit.main, 'the page does not scroll').toBeLessThanOrEqual(0);
       await info.attach('settings', { body: await page.screenshot(), contentType: 'image/png' });
-
-      // The history opens here; a run takes its place, and Back returns to Settings without it.
-      await page.getByRole('button', { name: 'Open research history' }).click();
-      const history = page.getByRole('dialog', { name: 'Research History' });
-      await history.getByRole('link', { name: /^MSFT/ }).first().click();
-      await expect(page.getByRole('heading', { level: 1, name: 'MSFT', exact: true })).toBeVisible({ timeout: 15_000 });
-      await page.goBack();
-      await expect(page).toHaveURL(/\/app\/settings$/);
-      await expect(page.getByRole('region', { name: 'Account' })).toBeVisible();
-      await expect(history).toHaveCount(0);
     });
   }
 });
@@ -1232,40 +1222,6 @@ test('Back never leaves the app: from its first page, or after a reload, it goes
   await back.click();
   await expect(page).toHaveURL(/\/app\/research$/);
   await expect(home).toBeVisible();
-});
-
-test.describe('Starting fresh (report-modes flag on)', () => {
-  test.use({ viewport: { width: 1440, height: 900 } });
-
-  test('Start fresh opens a blank search and forgets the tab', async ({ page }) => {
-    await installFinishedRuns(page);
-    await page.route('**/api/v1/experiments**', (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
-    );
-    const blank = page.getByRole('heading', { level: 1, name: 'Your symbols' });
-    const symbol = page.getByLabel('Ticker or company');
-
-    await page.goto(`/app/research/${msReviewRunV3.run_id}`);
-    await expect(page.getByRole('heading', { level: 1, name: 'MS', exact: true })).toBeVisible({ timeout: 15_000 });
-    // A Workbench draft makes Start fresh ask first.
-    await section(page, 'Workbench').click();
-    await page.getByRole('link', { name: 'New experiment' }).click();
-    await page.getByLabel(/^Question/).fill('Half a question');
-    await section(page, 'Settings').click();
-    await page.getByRole('main').getByRole('button', { name: 'Start fresh' }).click();
-    await expect(page.getByText('Your Workbench draft will be discarded.')).toBeVisible();
-    await page.getByRole('button', { name: 'Discard draft and start fresh' }).click();
-    await expect(page).toHaveURL(/\/app\/research$/);
-    await expect(blank).toBeVisible();
-    await expect(symbol).toBeFocused();
-
-    // Nothing is remembered: Research stays blank and the Workbench form is empty.
-    await section(page, 'Workbench').click();
-    await page.getByRole('link', { name: 'New experiment' }).click();
-    await expect(page.getByLabel(/^Question/)).toHaveValue('');
-    await section(page, 'Research').click();
-    await expect(blank).toBeVisible();
-  });
 });
 
 test.describe('Sidebar shell (report-modes flag on)', () => {

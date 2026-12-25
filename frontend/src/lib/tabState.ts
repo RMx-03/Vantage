@@ -1,7 +1,7 @@
 import { readSession, writeSession } from './sessionState';
 
 /**
- * What this browser tab remembers for its owner (see sessionState), and the ways to forget it.
+ * What this browser tab remembers for its owner (see sessionState).
  * The report view and Workbench picks live in the URL, so leaving their pages forgets them.
  */
 export const LAST_RESEARCH_PATH = 'last-research-path';
@@ -37,17 +37,4 @@ export const keepListPlace = (list: TabList, place: ListPlace | null) => {
 /** Forget the open run, so /app/research shows the blank search. */
 export function forgetLastRun(ownerId: string | null): void {
   if (readSession(LAST_RESEARCH_PATH, ownerId) !== undefined) writeSession(LAST_RESEARCH_PATH, ownerId, undefined);
-}
-
-/**
- * Forget the open run, the report mode, the Workbench draft, and the filter, order and place of
- * the lists. Created runs stay: they only keep the user's own runs from reading as "Historical".
- */
-export function startFresh(ownerId: string | null): void {
-  for (const list of Object.keys(LIST_FILTER) as TabList[]) keepListPlace(list, null);
-  const filters = Object.values(LIST_FILTER);
-  for (const key of [LAST_RESEARCH_PATH, SESSION_REPORT_MODE, WORKBENCH_DRAFT, SYMBOL_SORT, ...filters]) {
-    // writeSession removes whatever owner wrote the key, so check it is this owner's first.
-    if (readSession(key, ownerId) !== undefined) writeSession(key, ownerId, undefined);
-  }
 }

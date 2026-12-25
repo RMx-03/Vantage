@@ -1,19 +1,15 @@
 import { useAuth } from '../context/AuthContext';
-import ResearchHistory from '../features/research/ResearchHistory';
 import ReportPanel from '../features/research/report/ReportPanel';
 import { reportModesEnabled } from '../lib/flags';
-import { usePanel } from '../lib/usePanel';
 import ChangePassword from './ChangePassword';
 import DisplaySettings from './DisplaySettings';
 import Breadcrumb from './nav/Breadcrumb';
 import SettingRow, { SettingButton } from './SettingRow';
-import StartFresh from './StartFresh';
-import { CopyButton, Drawer } from './ui';
+import { CopyButton } from './ui';
 
-/** Settings, on one page: how results look, the account, and what the user has made. */
+/** Settings, on one page: how results look, and the account. */
 export default function UserSettingsPanel() {
   const { user, signOut } = useAuth();
-  const history = usePanel('history');
   const display = reportModesEnabled();
 
   return (
@@ -41,24 +37,8 @@ export default function UserSettingsPanel() {
               {user && <CopyButton value={user.id} label="Copy account ID" />}
             </SettingRow>
           </ReportPanel>
-          <ReportPanel title="Your work" bodyClassName="">
-            <SettingRow title="Research history" description="Every run you have made, newest first.">
-              <SettingButton aria-label="Open research history" onClick={history.show}>
-                Open
-              </SettingButton>
-            </SettingRow>
-            <SettingRow
-              title="Start fresh in this tab"
-              description="Forgets the open run, your list filters and the Workbench draft. Your research history is kept."
-            >
-              <StartFresh />
-            </SettingRow>
-          </ReportPanel>
         </div>
       </div>
-      <Drawer open={history.open} onClose={history.close} title="Research History">
-        <ResearchHistory onClose={history.close} />
-      </Drawer>
     </div>
   );
 }

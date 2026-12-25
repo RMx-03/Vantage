@@ -11,10 +11,6 @@ vi.mock('../context/AuthContext', () => ({
   useAuth: () => ({ user: { id: 'u1', email: 'a@b.c' }, signOut: vi.fn() }),
 }));
 
-vi.mock('../features/research/ResearchHistory', () => ({
-  default: () => <div>history stub</div>,
-}));
-
 const renderTerminal = (route = '/app/settings') =>
   render(
     <QueryClientProvider client={new QueryClient()}>

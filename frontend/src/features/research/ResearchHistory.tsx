@@ -1,9 +1,16 @@
+import { Fragment } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { listResearchRuns } from '../../api/researchRuns';
 import { useAuth } from '../../context/AuthContext';
-import { formatUtcDate } from './dateFormatters';
+import { formatRunDay, formatRunTime, formatShortUtcDate, formatUtcDate } from './dateFormatters';
+import { formatMetricValue } from './report/formatMetric';
+import { Cell } from './SymbolTable';
 import { StatusChip } from '../../components/ui';
+
+const PAD = 'px-2 first:pl-3 last:pr-3';
+// A phone has no room for the close beside the status.
+const WIDE_ONLY = 'max-sm:hidden';
 
 interface ResearchHistoryProps {
   /** Set when the list is in a side panel (see usePanel): closes it. */
@@ -41,24 +48,10 @@ export default function ResearchHistory({
 
   if (ownerId === null || isLoading) {
     return (
-      <div className="space-y-3">
-        <div className="flex items-center justify-center p-4 text-sm text-outline font-label">
-          <span className="animate-pulse">Loading research history...</span>
-        </div>
+      <div className="p-3 flex flex-col gap-2 animate-pulse">
+        <span className="sr-only">Loading research history...</span>
         {[1, 2, 3].map((i) => (
-          <div
-            key={i}
-            className="p-4 border border-outline-variant/40 bg-surface-container-low space-y-3 animate-pulse"
-          >
-            <div className="flex items-center justify-between">
-              <div className="h-4 w-16 bg-surface-container-highest" />
-              <div className="h-3 w-20 bg-surface-container-high" />
-            </div>
-            <div className="flex items-center justify-between pt-2 border-t border-outline-variant/30">
-              <div className="h-4 w-24 bg-surface-container-high" />
-              <div className="h-3 w-16 bg-surface-container-highest" />
-            </div>
-          </div>
+          <div key={i} className="h-9 bg-surface-container-high" />
         ))}
       </div>
     );
@@ -66,14 +59,15 @@ export default function ResearchHistory({
 
   if (isError) {
     return (
-      <div className="p-4 border border-error-container bg-error-container/30 text-error text-sm font-label">
-        <p className="font-medium">Failed to load research history.</p>
-        <p className="text-xs text-error mt-1">
+      <div role="alert" className="p-6 text-sm text-error">
+        <p>Failed to load research history.</p>
+        <p className="mt-1 text-xs">
           {error instanceof Error ? error.message : 'An error occurred while fetching runs.'}
         </p>
         <button
+          type="button"
           onClick={() => refetch()}
-          className="mt-3 text-xs bg-surface-container hover:bg-surface-container-highest px-3 py-1.5 border border-outline-variant transition-colors text-on-surface uppercase tracking-widest font-bold"
+          className="mt-3 px-4 py-2 bg-surface-container hover:bg-surface-container-highest text-on-surface text-xs font-bold font-label uppercase tracking-widest border border-outline-variant transition-colors"
         >
           Try again
         </button>
@@ -82,74 +76,95 @@ export default function ResearchHistory({
   }
 
   if (runs.length === 0) {
-    return (
-      <div className="p-8 border border-dashed border-outline-variant bg-surface-container-low text-center text-sm text-outline font-label">
-        No previous research runs found.
-      </div>
-    );
+    return <p className="p-6 text-sm text-on-surface-variant">No previous research runs found.</p>;
   }
 
   return (
-    <div className="space-y-3">
-      <div className="space-y-2">
-        {runs.map((run) => {
-          const formattedDate = formatUtcDate(run.as_of || run.created_at);
-          const isSelected = runId === run.run_id;
-          const accessibleName = `${run.symbol} - ${formattedDate}`;
-
-          return (
-            <Link
-              key={run.run_id}
-              to={`/app/research/${run.run_id}`}
-              // In a panel the run takes the panel's history entry, so Back returns to the page
-              // under it; the run already on that page only closes the panel.
-              replace={Boolean(onClose)}
-              onClick={(e) => {
-                if (!onClose || !isSelected || e.ctrlKey || e.metaKey || e.shiftKey) return;
-                e.preventDefault();
-                onClose();
-              }}
-              aria-label={accessibleName}
-              aria-current={isSelected ? 'true' : undefined}
-              className={`group w-full text-left p-3.5 border transition-colors flex flex-col gap-2 ${
-                isSelected
-                  ? 'border-primary border-l-2 bg-surface-container-highest text-on-surface'
-                  : 'border-outline-variant bg-surface-container-low hover:border-outline hover:bg-surface-container text-on-surface-variant'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="font-label font-bold text-base tracking-tight text-on-surface group-hover:text-primary transition-colors">
-                    {run.symbol}
-                  </span>
-                </div>
-                <span className="text-xs text-outline font-label">{formattedDate}</span>
-              </div>
-
-              <div className="flex items-center justify-between text-xs gap-2 pt-2 border-t border-outline-variant/40">
-                <StatusChip
-                  status={run.research_status ?? (run.workflow_status === 'failed' ? 'failed' : 'unknown')}
-                  label={run.research_status ?? run.workflow_status}
-                />
-
-                <span className="text-[10px] font-label text-outline bg-surface-container-highest px-1.5 py-0.5 border border-outline-variant/40">
-                  {run.run_id.slice(0, 8)}...
-                </span>
-              </div>
-            </Link>
-          );
-        })}
-      </div>
+    <>
+      <table className="w-full border-collapse font-label tabular-nums whitespace-nowrap">
+        {/* Above the rows, whose links cover them. */}
+        <thead className="sticky top-0 z-10 bg-surface-container-low">
+          <tr className="h-8 text-[10px] uppercase tracking-widest text-outline">
+            <th scope="col" className={`text-left font-medium ${PAD}`}>Symbol</th>
+            <th scope="col" className={`text-right font-medium ${PAD}`}>Ran</th>
+            <th scope="col" className={`text-right font-medium ${PAD}`}>As of</th>
+            <th scope="col" className={`text-right font-medium ${PAD} ${WIDE_ONLY}`}>Close</th>
+            <th scope="col" className={`text-right font-medium ${PAD}`}>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {runs.map((run, i) => {
+            const day = formatRunDay(run.created_at);
+            const time = formatRunTime(run.created_at);
+            const close = run.last_close ?? null;
+            const isSelected = runId === run.run_id;
+            return (
+              <Fragment key={run.run_id}>
+                {(i === 0 || formatRunDay(runs[i - 1].created_at) !== day) && (
+                  <tr className="h-7 border-t border-outline-variant/40 bg-surface-container">
+                    <th scope="colgroup" colSpan={5} className="px-3 text-left text-[11px] font-medium text-on-surface-variant">
+                      {day}
+                    </th>
+                  </tr>
+                )}
+                <tr
+                  className={`relative h-9 border-t border-outline-variant/15 text-xs text-on-surface-variant transition-colors ${
+                    isSelected ? 'bg-surface-container-highest' : 'hover:bg-surface-container-highest'
+                  }`}
+                >
+                  <th scope="row" className={`text-left text-[13px] font-bold text-on-surface ${PAD}`}>
+                    <Link
+                      to={`/app/research/${run.run_id}`}
+                      // In a panel the run takes the panel's history entry, so Back returns to the page
+                      // under it; the run already on that page only closes the panel.
+                      replace={Boolean(onClose)}
+                      onClick={(e) => {
+                        if (!onClose || !isSelected || e.ctrlKey || e.metaKey || e.shiftKey) return;
+                        e.preventDefault();
+                        onClose();
+                      }}
+                      aria-label={`${run.symbol} - ${run.as_of ? formatUtcDate(run.as_of) : 'no as-of date'}, ran ${day} ${time}`}
+                      aria-current={isSelected ? 'true' : undefined}
+                      // The link covers its whole row.
+                      className={`after:absolute after:inset-0 focus:outline-none focus-visible:after:ring-1 focus-visible:after:ring-inset focus-visible:after:ring-primary ${
+                        isSelected ? 'before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-primary' : ''
+                      }`}
+                    >
+                      {run.symbol}
+                    </Link>
+                  </th>
+                  <td className={`text-right ${PAD}`}>{time}</td>
+                  <td className={`text-right ${PAD}`}>
+                    <Cell missing={!run.as_of}>{run.as_of && formatShortUtcDate(run.as_of)}</Cell>
+                  </td>
+                  <td className={`text-right font-bold text-on-surface ${PAD} ${WIDE_ONLY}`}>
+                    <Cell missing={close === null} quality={run.data_quality?.prices}>
+                      {formatMetricValue(close, 'usd')}
+                    </Cell>
+                  </td>
+                  <td className={`text-right ${PAD}`}>
+                    <StatusChip
+                      status={run.research_status ?? (run.workflow_status === 'failed' ? 'failed' : 'unknown')}
+                      label={run.research_status ? undefined : run.workflow_status}
+                    />
+                  </td>
+                </tr>
+              </Fragment>
+            );
+          })}
+        </tbody>
+      </table>
 
       {hasNextPage && (
         <button
+          type="button"
           onClick={() => fetchNextPage()}
           disabled={isFetchingNextPage}
-          className="w-full py-2.5 px-4 text-xs font-medium text-on-surface-variant hover:text-on-surface bg-surface-container-low hover:bg-surface-container border border-outline-variant hover:border-outline transition-colors disabled:opacity-50 font-label uppercase tracking-widest"
+          className="w-full h-9 border-t border-outline-variant/40 font-label text-[11px] uppercase tracking-widest text-on-surface-variant hover:bg-surface-container-highest hover:text-on-surface transition-colors disabled:opacity-50"
         >
           {isFetchingNextPage ? 'Loading more...' : 'Load more'}
         </button>
       )}
-    </div>
+    </>
   );
 }

@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-rou
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComponentProps } from 'react';
 import { listCompanies } from '../../api/companies';
-import { startFresh } from '../../lib/tabState';
+import { keepListPlace } from '../../lib/tabState';
 import type { ResearchRun } from '../../types/research';
 import { msftInformationalRunV3 } from '../../test/fixtures';
 import { toSymbols } from '../../test/symbols';
@@ -73,7 +73,7 @@ const row = (symbol: string) => screen.getByRole('link', { name: symbol }).close
 describe('SymbolBoard', () => {
   beforeEach(() => {
     sessionStorage.clear();
-    startFresh('user-a');
+    keepListPlace('symbols', null);
     vi.mocked(listCompanies).mockResolvedValue({
       updated: '2026-12-24',
       companies: [
