@@ -55,20 +55,23 @@ function Return({ run, metricKey }: { run: ResearchSymbol['completed']; metricKe
 }
 
 /**
- * One row per symbol, with the values of its newest completed run. With `onSort`, the headings
- * sort and the run counts show. No sorting by returns: they come from different dates.
+ * One row per symbol, with the values of its newest completed run. No sorting by returns: they
+ * come from different dates.
  */
 export function SymbolTable({
   symbols,
+  total,
   onOpened,
   sort,
   onSort,
 }: {
   symbols: readonly ResearchSymbol[];
+  /** How many the whole list holds, when only its first ones are drawn. */
+  total: number;
   /** Called when a row opens its run, since the row that held focus is about to go. */
   onOpened: () => void;
-  sort?: SymbolSort | null;
-  onSort?: (key: SortKey) => void;
+  sort: SymbolSort | null;
+  onSort: (key: SortKey) => void;
 }) {
   const navigate = useNavigate();
   const heading = (key: SortKey, label: string, className: string) => {
@@ -79,24 +82,20 @@ export function SymbolTable({
         aria-sort={direction && (direction === 'asc' ? 'ascending' : 'descending')}
         className={`font-medium ${PAD} ${className}`}
       >
-        {onSort ? (
-          <button
-            type="button"
-            onClick={() => onSort(key)}
-            className={`h-8 uppercase tracking-widest hover:text-on-surface ${direction ? 'text-on-surface' : ''}`}
-          >
-            {label}
-            <span aria-hidden="true">{direction ? (direction === 'asc' ? ' ↑' : ' ↓') : ''}</span>
-          </button>
-        ) : (
-          label
-        )}
+        <button
+          type="button"
+          onClick={() => onSort(key)}
+          className={`h-8 uppercase tracking-widest hover:text-on-surface ${direction ? 'text-on-surface' : ''}`}
+        >
+          {label}
+          <span aria-hidden="true">{direction ? (direction === 'asc' ? ' ↑' : ' ↓') : ''}</span>
+        </button>
       </th>
     );
   };
 
   return (
-    <table className="w-full border-collapse">
+    <table className="w-full border-collapse" aria-rowcount={total + 1}>
       <thead className="sticky top-0 bg-surface-container-low">
         <tr className="h-8 font-label text-[10px] uppercase tracking-widest text-outline">
           {heading('symbol', 'Symbol', 'text-left')}
@@ -110,7 +109,7 @@ export function SymbolTable({
             </th>
           ))}
           {heading('date', 'As of', `text-right ${WIDE_ONLY}`)}
-          {onSort && heading('runs', 'Runs', `text-right ${WIDE_ONLY}`)}
+          {heading('runs', 'Runs', `text-right ${WIDE_ONLY}`)}
           {heading('status', 'Status', 'text-right')}
         </tr>
       </thead>
@@ -151,7 +150,7 @@ export function SymbolTable({
                 </td>
               ))}
               <td className={`text-right text-on-surface-variant ${PAD} ${WIDE_ONLY}`}>{asOf}</td>
-              {onSort && <td className={`text-right text-on-surface-variant ${PAD} ${WIDE_ONLY}`}>{run_count}</td>}
+              <td className={`text-right text-on-surface-variant ${PAD} ${WIDE_ONLY}`}>{run_count}</td>
               <td className={`text-right whitespace-normal @4xl:whitespace-nowrap ${PAD}`}>
                 <StatusChip {...statusOf(item)} />
               </td>

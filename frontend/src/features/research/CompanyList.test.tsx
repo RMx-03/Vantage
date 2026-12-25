@@ -1,11 +1,13 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { startFresh } from '../../lib/tabState';
 import { ApiError } from '../../api/researchRuns';
 import { listCompanies } from '../../api/companies';
 import CompanyList from './CompanyList';
+import type { ListSize } from './ListBox';
 
 vi.mock('../../api/companies');
 
@@ -20,11 +22,13 @@ const COMPANIES = [
 const answer = (companies: unknown = COMPANIES) =>
   vi.mocked(listCompanies).mockResolvedValue({ updated: '2026-12-24', companies } as Awaited<ReturnType<typeof listCompanies>>);
 
-function list(ownerId = 'user-a', client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+function list(ownerId = 'user-a', client = new QueryClient({ defaultOptions: { queries: { retry: false } } }), size: ListSize = 'half') {
   const onPick = vi.fn();
   const view = render(
     <QueryClientProvider client={client}>
-      <CompanyList ownerId={ownerId} onPick={onPick} />
+      <MemoryRouter>
+        <CompanyList ownerId={ownerId} onPick={onPick} size={size} />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
   return { onPick, client, ...view };
@@ -58,6 +62,15 @@ describe('CompanyList', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'US-listed companies' })).toBeVisible();
     expect(screen.getByRole('status')).toHaveTextContent('6 companies');
     expect(screen.getByText(/Source: SEC · updated Dec 24, 2026/)).toBeVisible();
+  });
+
+  it('is only its title bar, with the icon to expand it, while the other list is at full size', async () => {
+    list('user-a', undefined, 'bar');
+    expect(await screen.findByText('6 companies')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Expand US-listed companies' })).toHaveAttribute('href', '/app/research/companies');
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    expect(screen.queryByText(/Source: SEC/)).toBeNull();
   });
 
   it('shows a dash for a missing detail', async () => {

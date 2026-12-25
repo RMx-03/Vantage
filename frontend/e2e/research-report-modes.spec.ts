@@ -662,7 +662,7 @@ const rowsInView = (list: Locator) =>
     }).length;
   });
 
-/** 37 researched symbols, of which the home page lists six, and 300 companies. */
+/** 37 researched symbols, of which half of the home page shows at least six, and 300 companies. */
 async function installFullHome(page: Page) {
   await installFinishedRuns(page);
   await mockSymbols(
@@ -708,7 +708,7 @@ test.describe('Company list on the research home (report-modes flag on)', () => 
       expect(fit.page, 'the page does not scroll').toBeLessThanOrEqual(0);
       expect(fit.main, 'main does not scroll').toBeLessThanOrEqual(0);
       expect(fit.horizontal, 'nothing scrolls sideways').toEqual([]);
-      expect(await rowsInView(symbols(page)), 'symbols in view').toBe(6);
+      expect(await rowsInView(symbols(page)), 'symbols in view').toBeGreaterThanOrEqual(6);
       expect(await rowsInView(companies(page)), 'companies in view').toBeGreaterThanOrEqual(3);
       await expect(page.getByText(/Source: SEC/)).toBeInViewport({ ratio: 1 });
       await info.attach('home', { body: await page.screenshot(), contentType: 'image/png' });
@@ -718,7 +718,9 @@ test.describe('Company list on the research home (report-modes flag on)', () => 
       await page.mouse.wheel(0, 900);
       await expect(companies(page).getByRole('button', { name: 'TAA', exact: true })).not.toBeInViewport();
       await expect(companies(page).getByRole('columnheader', { name: 'Ticker' })).toBeInViewport();
-      await symbols(page).getByRole('link', { name: 'SYM5' }).scrollIntoViewIfNeeded();
+      await symbols(page).getByRole('row').nth(3).hover();
+      await page.mouse.wheel(0, 5000);
+      await expect(symbols(page).getByRole('link', { name: 'SYM36' })).toBeInViewport();
       await expect(symbols(page).getByRole('columnheader', { name: 'Symbol' })).toBeInViewport();
       expect(await page.getByLabel('Ticker or company').boundingBox()).toEqual(bar);
     });
@@ -772,12 +774,15 @@ test.describe('Company list on the research home (report-modes flag on)', () => 
     await expect(page).toHaveURL(/\/app\/research$/);
     expect(posts).toEqual([]);
 
+    // The click may have scrolled its row into view first.
+    const left = await scroller.evaluate((el) => el.scrollTop);
+    expect(left).toBeGreaterThanOrEqual(700);
     await symbols(page).getByRole('link', { name: 'MSFT', exact: true }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'MSFT', exact: true })).toBeVisible({ timeout: 15_000 });
     await expect(companies(page)).toHaveCount(0);
     await page.goBack();
     await expect(companies(page).getByRole('searchbox')).toHaveValue('bank');
-    await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBe(700);
+    await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBe(left);
   });
 
   test('a list that cannot load leaves the rest of the page working', async ({ page }) => {
@@ -799,43 +804,84 @@ test.describe('Every symbol and the search box (report-modes flag on)', () => {
     [1440, 900],
     [390, 844],
   ]) {
-    test(`${width} × ${height}: every symbol is one click from home, and Back returns to the same place`, async ({ page }) => {
+    test(`${width} × ${height}: either list expands over the other, and comes back as it was left`, async ({ page }) => {
       await page.setViewportSize({ width, height });
       await installFullHome(page);
       await page.goto('/app/research');
       const box = page.getByLabel('Ticker or company');
-      const all = page.getByRole('link', { name: 'View all 37' });
-      await expect(all).toBeInViewport({ ratio: 1, timeout: 15_000 });
-      await expect(symbols(page).getByRole('row')).toHaveCount(7);
+      const expand = (list: Locator) => list.getByRole('link', { name: /^Expand / });
+      const fits = async () => {
+        const fit = await measureFit(page);
+        expect(fit.main, 'main does not scroll').toBeLessThanOrEqual(0);
+        expect(fit.horizontal, 'nothing scrolls sideways').toEqual([]);
+        expect(await box.boundingBox(), 'the search box does not move').toEqual(before);
+      };
+      await expect(companies(page).getByRole('button', { name: 'TAA', exact: true })).toBeVisible({ timeout: 15_000 });
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
       const before = await box.boundingBox();
-
-      await all.click();
-      await expect(page).toHaveURL(/\/app\/research\/symbols$/);
-      await expect(symbols(page).getByRole('row')).toHaveCount(26);
-      expect(await box.boundingBox(), 'the search box does not move').toEqual(before);
-      expect((await measureFit(page)).horizontal, 'nothing scrolls sideways').toEqual([]);
-
       await symbols(page).getByRole('button', { name: 'Symbol' }).click();
-      await symbols(page).getByRole('button', { name: 'Show 12 more' }).click();
-      await expect(symbols(page).getByRole('row')).toHaveCount(38);
+      await companies(page).getByRole('row').nth(3).hover();
+      await page.mouse.wheel(0, 700);
+      const companyScroll = companies(page).locator('table').locator('..');
+      await expect.poll(() => companyScroll.evaluate((el) => el.scrollTop)).toBe(700);
+
+      await expand(symbols(page)).click();
+      await expect(page).toHaveURL(/\/app\/research\/symbols$/);
+      // The address changes a moment before the page does.
+      await expect(companies(page).getByRole('table')).toHaveCount(0);
+      await fits();
+      expect(await rowsInView(symbols(page)), 'symbols in view').toBeGreaterThanOrEqual(10);
+      await expect(expand(companies(page))).toBeInViewport({ ratio: 1 });
+
       const last = symbols(page).getByRole('link', { name: 'SYM9', exact: true });
       await last.scrollIntoViewIfNeeded();
-      const main = page.locator('main');
-      const top = await main.evaluate((el) => el.scrollTop);
+      const symbolScroll = symbols(page).locator('table').locator('..');
+      const top = await symbolScroll.evaluate((el) => el.scrollTop);
       expect(top).toBeGreaterThan(0);
       await last.click();
       await expect(page.getByRole('button', { name: 'Run again' })).toBeVisible({ timeout: 15_000 });
       await page.getByRole('button', { name: 'Back', exact: true }).click();
-      await expect(page).toHaveURL(/\/app\/research\/symbols\?/);
-      await expect(symbols(page).getByRole('row')).toHaveCount(38);
-      await expect.poll(() => main.evaluate((el) => el.scrollTop)).toBe(top);
+      await expect(page).toHaveURL(/\/app\/research\/symbols$/);
+      await expect.poll(() => symbolScroll.evaluate((el) => el.scrollTop)).toBe(top);
 
-      await symbols(page).getByRole('searchbox').fill('sym3');
-      await expect(symbols(page).getByRole('row')).toHaveCount(9);
+      await expand(companies(page)).click();
+      await expect(page).toHaveURL(/\/app\/research\/companies$/);
+      await expect(symbols(page).getByRole('table')).toHaveCount(0);
+      await fits();
+      expect(await rowsInView(companies(page)), 'companies in view').toBeGreaterThanOrEqual(10);
+      await expect.poll(() => companyScroll.evaluate((el) => el.scrollTop)).toBe(700);
+    });
+
+    test(`${width} × ${height}: Back, the icon and a reload keep the size and the filter`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await installFullHome(page);
+      await page.goto('/app/research');
+      const expand = (list: Locator) => list.getByRole('link', { name: /^Expand / });
+      const table = (list: Locator) => list.getByRole('table');
+      await expect(table(symbols(page))).toBeVisible({ timeout: 15_000 });
+      await expand(symbols(page)).click();
+      await expect(table(companies(page))).toHaveCount(0);
+      await expand(companies(page)).click();
+      await expect(table(symbols(page))).toHaveCount(0);
       await page.reload();
+      await expect(table(companies(page))).toBeVisible({ timeout: 15_000 });
+      await expect(table(symbols(page))).toHaveCount(0);
+
+      // One step from either list to both.
+      await page.goBack();
+      await expect(page).toHaveURL(/\/app\/research$/);
+      await expect(table(symbols(page))).toBeVisible();
+      await expect(table(companies(page))).toBeVisible();
+      await expand(symbols(page)).click();
+      await expect(table(companies(page))).toHaveCount(0);
+      await symbols(page).getByRole('searchbox').fill('sym3');
+      await page.getByRole('link', { name: 'Show both lists' }).click();
+      await expect(page).toHaveURL(/\/app\/research$/);
+      await expect(table(companies(page))).toBeVisible();
+      await expect(symbols(page).getByRole('row')).toHaveCount(9);
+      // A filter in use stays in sight, on a phone too.
       await expect(symbols(page).getByRole('searchbox')).toHaveValue('sym3');
-      await pathLink(page, 'Research').click();
-      await expect(companies(page)).toBeVisible();
+      await expect(symbols(page).getByRole('searchbox')).toBeVisible();
     });
 
     test(`${width} × ${height}: the search box finds a company and a saved run`, async ({ page }) => {
