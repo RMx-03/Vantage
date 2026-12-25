@@ -48,8 +48,9 @@ export default function App() {
                   <Route path="workbench/:experimentId" element={<ExperimentResult />} />
                 </>
               )}
-              <Route path="settings" element={<Navigate to="profile" replace />} />
-              <Route path="settings/:tab" element={<UserSettingsPanel />} />
+              <Route path="settings" element={<UserSettingsPanel />} />
+              {/* The tabs Settings used to have. */}
+              <Route path="settings/*" element={<Navigate to="/app/settings" replace />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

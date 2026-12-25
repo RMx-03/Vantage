@@ -27,6 +27,7 @@ const submit = async (current = 'old password 123', next = 'new password 456') =
       </Routes>
     </MemoryRouter>
   );
+  await userEvent.click(screen.getByRole('button', { name: 'Change your password' }));
   await userEvent.type(screen.getByLabelText('Current password'), current);
   await userEvent.type(screen.getByLabelText('New password'), next);
   await userEvent.click(screen.getByRole('button', { name: 'Change password' }));

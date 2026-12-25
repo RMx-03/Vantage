@@ -526,13 +526,45 @@ test.describe('Research report, header mode buttons', () => {
   });
 });
 
+test.describe('Settings (report-modes flag on)', () => {
+  for (const [width, height] of [
+    [1440, 900],
+    [1280, 800],
+    [390, 844],
+  ]) {
+    test(`${width} × ${height}: one page, with the password form open and the history over it`, async ({ page }, info) => {
+      await page.setViewportSize({ width, height });
+      await installFinishedRuns(page);
+      // An address from when Settings had tabs.
+      await page.goto('/app/settings/runs');
+      await expect(page).toHaveURL(/\/app\/settings$/, { timeout: 15_000 });
+      await page.getByRole('button', { name: 'Change your password' }).click();
+      await expect(page.getByLabel('Current password')).toBeFocused();
+      const fit = await measureFit(page);
+      expect(fit.horizontal, 'nothing scrolls sideways').toEqual([]);
+      if (width > 1000) expect(fit.main, 'the page does not scroll').toBeLessThanOrEqual(0);
+      await info.attach('settings', { body: await page.screenshot(), contentType: 'image/png' });
+
+      // The history opens here; a run takes its place, and Back returns to Settings without it.
+      await page.getByRole('button', { name: 'Open research history' }).click();
+      const history = page.getByRole('dialog', { name: 'Research History' });
+      await history.getByRole('link', { name: /^MSFT/ }).first().click();
+      await expect(page.getByRole('heading', { level: 1, name: 'MSFT', exact: true })).toBeVisible({ timeout: 15_000 });
+      await page.goBack();
+      await expect(page).toHaveURL(/\/app\/settings$/);
+      await expect(page.getByRole('region', { name: 'Account' })).toBeVisible();
+      await expect(history).toHaveCount(0);
+    });
+  }
+});
+
 test.describe('Settings › Display (report-modes flag on)', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
   test('saves the direction colours and the default mode across a reload', async ({ page }, info) => {
     await installFinishedRuns(page);
-    await page.goto('/app/settings/display');
-    await expect(page.getByRole('heading', { name: 'Display preferences' })).toBeVisible();
+    await page.goto('/app/settings');
+    await expect(page.getByRole('heading', { name: 'Display', exact: true })).toBeVisible();
     await expect(page.locator('html')).not.toHaveAttribute('data-dir');
     await page.screenshot({ path: info.outputPath('display-greenred.png'), fullPage: true });
 
@@ -600,7 +632,7 @@ test.describe('Research report, in-app navigation (report-modes flag on)', () =>
 
     // Leaving through the sidebar and coming back reopens the run this tab last showed.
     await section(page, 'Settings').click();
-    await expect(page).toHaveURL(/\/app\/settings\//);
+    await expect(page).toHaveURL(/\/app\/settings$/);
     await section(page, 'Research').click();
     await expect(page).toHaveURL(msUrl);
     await expect(page.getByRole('heading', { level: 1, name: 'MS', exact: true })).toBeVisible();
@@ -1283,7 +1315,7 @@ test.describe('Sidebar shell (report-modes flag on)', () => {
     const bottom = page.getByRole('navigation', { name: 'Main' });
     await expect(bottom).toBeVisible();
     await bottom.getByRole('link', { name: 'Settings' }).click();
-    await expect(page.getByRole('main').getByRole('button', { name: /Terminate Session/i })).toBeVisible();
+    await expect(page.getByRole('main').getByRole('button', { name: 'Sign out' })).toBeVisible();
   });
 });
 
@@ -1299,7 +1331,7 @@ for (const [device, width, height] of [
     /** Settings, then the home page through Research, then the MSFT run from its row. */
     async function openFromHome(page: Page) {
       await installFinishedRuns(page);
-      await page.goto('/app/settings/profile');
+      await page.goto('/app/settings');
       await section(page, 'Research').click();
       await page.getByRole('link', { name: 'MSFT', exact: true }).click();
       await expect(report(page, 'MSFT')).toBeVisible({ timeout: 15_000 });
@@ -1330,7 +1362,7 @@ for (const [device, width, height] of [
       await page.route('**/api/v1/research-runs', (route) =>
         route.request().method() === 'POST' ? route.fulfill({ status: 202, json: msReviewRunV3 }) : route.fallback(),
       );
-      await page.goto('/app/settings/profile');
+      await page.goto('/app/settings');
       await section(page, 'Research').click();
       await page.getByLabel('Ticker or company').fill('MS');
       await page.getByLabel('Ticker or company').press('Enter');
@@ -1338,7 +1370,7 @@ for (const [device, width, height] of [
       await page.goBack();
       await expect(home(page)).toBeVisible();
       await page.goBack();
-      await expect(page).toHaveURL(/\/app\/settings\/profile$/);
+      await expect(page).toHaveURL(/\/app\/settings$/);
     });
 
     test('Back closes History and the Receipt before it leaves the run', async ({ page }) => {
@@ -1440,6 +1472,8 @@ for (const [device, width, height] of [
       await openFromHome(page);
       const main = page.getByRole('main');
       const top = () => main.evaluate((el) => el.scrollTop);
+      // Fonts that arrive later change the page's height, and the browser moves the scroll to match.
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
       await main.evaluate((el) => el.scrollTo(0, 600));
       await expect.poll(top).toBe(600);
       await page.getByRole('button', { name: 'View History' }).evaluate((el: HTMLElement) => el.click());

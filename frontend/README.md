@@ -70,9 +70,7 @@ Results use only the backend contract states: `informational`, `review`, `insuff
 | `/app/workbench/new` | Experiment form with a live plan (flag only) |
 | `/app/workbench/:id` | One simulation result, with replay and CSV/JSON export (flag only) |
 | `/app/workbench/compare?ids=` | 2 to 4 results side by side (flag only) |
-| `/app/settings` | redirects to `/app/settings/profile` |
-| `/app/settings/profile` | Operator profile |
-| `/app/settings/runs` | Durable research run log |
+| `/app/settings` | Display choices, the account and the research history; the old `/app/settings/…` addresses redirect here |
 
 Navigation destinations live in one place: `src/components/nav/navItems.ts`.
 Add a destination there and both the sidebar and the mobile bottom bar pick it

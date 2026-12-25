@@ -18,9 +18,9 @@ function ResearchProbe() {
 
 const renderStartFresh = () =>
   render(
-    <MemoryRouter initialEntries={['/app/settings/profile']}>
+    <MemoryRouter initialEntries={['/app/settings']}>
       <Routes>
-        <Route path="/app/settings/profile" element={<StartFresh />} />
+        <Route path="/app/settings" element={<StartFresh />} />
         <Route path="/app/research" element={<ResearchProbe />} />
       </Routes>
     </MemoryRouter>,

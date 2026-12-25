@@ -2,10 +2,11 @@ import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { AuthApiError, changePassword } from '../lib/authClient';
+import SettingRow, { SettingButton } from './SettingRow';
 
-const LABEL = 'text-xs font-label text-outline uppercase tracking-widest';
+const LABEL = 'text-[10px] font-label text-outline uppercase tracking-widest';
 const INPUT =
-  'w-full bg-surface-container-low border border-outline-variant text-on-surface font-body text-sm py-2.5 px-3 outline-none focus:border-primary';
+  'w-full h-9 px-2.5 bg-surface-container border border-outline-variant text-on-surface font-body text-sm outline-none focus:border-primary';
 
 function reason(error: unknown): string {
   // The server's wording is shared with the sign-in form and blames the email too.
@@ -17,7 +18,24 @@ function reason(error: unknown): string {
     : 'Your password could not be changed. Check your connection and try again.';
 }
 
+/** The password row; its form opens under it, and closing it drops whatever was typed. */
 export default function ChangePassword() {
+  const [open, setOpen] = useState(false);
+  return (
+    <SettingRow title="Password" description="Changing it signs you out on every device.">
+      <SettingButton
+        aria-expanded={open}
+        aria-label={open ? 'Cancel the password change' : 'Change your password'}
+        onClick={() => setOpen((o) => !o)}
+      >
+        {open ? 'Cancel' : 'Change'}
+      </SettingButton>
+      {open && <PasswordForm />}
+    </SettingRow>
+  );
+}
+
+function PasswordForm() {
   const { signOut } = useAuth();
   const navigate = useNavigate();
   const [current, setCurrent] = useState('');
@@ -45,13 +63,14 @@ export default function ChangePassword() {
   };
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-4 w-full max-w-md">
-      <div className="space-y-1.5">
+    <form onSubmit={handleSubmit} className="basis-full flex flex-col gap-3 pb-1">
+      <div className="flex flex-col gap-1">
         <label htmlFor="current-password" className={LABEL}>
           Current password
         </label>
         <input
           id="current-password"
+          autoFocus
           type="password"
           autoComplete="current-password"
           required
@@ -60,7 +79,7 @@ export default function ChangePassword() {
           className={INPUT}
         />
       </div>
-      <div className="space-y-1.5">
+      <div className="flex flex-col gap-1">
         <label htmlFor="new-password" className={LABEL}>
           New password
         </label>
@@ -74,7 +93,7 @@ export default function ChangePassword() {
           onChange={(e) => setNext(e.target.value)}
           className={INPUT}
         />
-        <p id="new-password-hint" className="font-body text-xs text-outline">
+        <p id="new-password-hint" className="font-body text-xs text-on-surface-variant">
           At least 12 characters. Avoid common passwords and your own address.
         </p>
       </div>
@@ -83,13 +102,9 @@ export default function ChangePassword() {
           {error}
         </p>
       )}
-      <button
-        type="submit"
-        disabled={saving}
-        className="self-start py-2.5 px-6 font-label text-xs tracking-widest uppercase border border-outline-variant bg-surface-container-low text-on-surface hover:border-outline transition-colors disabled:opacity-50"
-      >
+      <SettingButton type="submit" disabled={saving} className="self-start border-outline text-on-surface font-bold">
         {saving ? 'Changing password…' : 'Change password'}
-      </button>
+      </SettingButton>
     </form>
   );
 }

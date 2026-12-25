@@ -24,7 +24,7 @@ describe('SideNav', () => {
   });
 
   it('marks the active destination with aria-current', () => {
-    renderSideNav('/app/settings/profile');
+    renderSideNav('/app/settings');
     expect(screen.getByRole('link', { name: /Settings/i })).toHaveAttribute('aria-current', 'page');
   });
 
