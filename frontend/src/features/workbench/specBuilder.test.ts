@@ -74,7 +74,7 @@ describe('buildSpec', () => {
     [{ template: 'sma_crossover', fast: '50', slow: '40' }, 'slow', /Slow.*fast/],
     [{ template: 'sma_crossover', fast: '2', slow: '40' }, 'fast', /Fast/],
     [{ template: 'momentum_top_k', k: '4' }, 'k', /Top k.*symbols/],
-    [{ template: 'sma_crossover', candidates: '10' }, 'candidates', /line 1/],
+    [{ template: 'sma_crossover', candidates: '10' }, 'candidates', /Candidates: 10 needs two numbers/],
     [{ candidates: '10,50' }, 'candidates', /Candidates/],
   ] as const)('names the field in its error: %o', (extra, field, message) => {
     expect(errorsOf(extra)[field]).toMatch(message);

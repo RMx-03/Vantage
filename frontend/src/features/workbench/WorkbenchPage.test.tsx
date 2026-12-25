@@ -173,6 +173,43 @@ describe('WorkbenchPage', () => {
     );
   });
 
+  it('filters by question, template or symbol, says how many, and remembers it', async () => {
+    vi.spyOn(api, 'listExperiments').mockResolvedValue([
+      summary,
+      { ...summary, id: 'exp-b', question: 'Second question', template: 'momentum_top_k', symbols: ['NVDA', 'AMD', 'KO', 'PEP'] },
+    ]);
+    const view = renderPage('/app/workbench?pick=exp-old,exp-b');
+    const user = userEvent.setup();
+    const questions = () => screen.getAllByRole('link', { name: /question/ }).map((a) => a.textContent);
+    const box = await screen.findByRole('searchbox', { name: 'Filter your experiments' });
+    expect(screen.getByRole('status')).toHaveTextContent(/^2$/);
+    for (const [text, left] of [
+      ['earlier', ['Earlier question']],
+      ['momentum', ['Second question']],
+      ['msf', ['Earlier question']],
+    ] as const) {
+      await user.clear(box);
+      await user.type(box, text);
+      expect(questions()).toEqual(left);
+    }
+    expect(screen.getByRole('status')).toHaveTextContent('1 of 2');
+    // A pick the filter hides still counts.
+    expect(screen.getByRole('link', { name: 'Compare 2' })).toBeVisible();
+    view.unmount();
+
+    renderPage();
+    expect(await screen.findByRole('searchbox', { name: 'Filter your experiments' })).toHaveValue('msf');
+    await user.type(screen.getByRole('searchbox', { name: 'Filter your experiments' }), 'xx');
+    expect(screen.getByText('None of your experiments matches.')).toBeVisible();
+  });
+
+  it('names the first symbols and counts the rest', async () => {
+    vi.spyOn(api, 'listExperiments').mockResolvedValue([{ ...summary, symbols: ['NVDA', 'AMD', 'KO', 'PEP', 'F'] }]);
+    renderPage();
+    expect(await screen.findByRole('cell', { name: 'NVDA, AMD, KO +2' })).toHaveAttribute('title', 'NVDA, AMD, KO, PEP, F');
+    expect(screen.getByRole('cell', { name: 'Jan 2, 2020 → Dec 31, 2024' })).toBeInTheDocument();
+  });
+
   it('clears the picks from the url', async () => {
     vi.spyOn(api, 'listExperiments').mockResolvedValue([
       summary,

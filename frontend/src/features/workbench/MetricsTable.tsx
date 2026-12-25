@@ -1,22 +1,23 @@
+import { FigureTable } from '../../components/ui';
 import type { SimulationMetrics } from '../../types/experiments';
-import { num, pct } from './format';
+import { formatUtcDate } from '../research/dateFormatters';
+import { num, pct, signedPct } from './format';
 
-type Metrics = SimulationMetrics | null | undefined;
+const day = (date: string | null | undefined) => (date ? formatUtcDate(date) : '—');
 
 const ROWS: [string, (m: SimulationMetrics) => string][] = [
-  ['Total return', (m) => pct(m.total_return)],
-  ['CAGR', (m) => pct(m.cagr)],
+  ['Total return', (m) => signedPct(m.total_return)],
+  ['CAGR', (m) => signedPct(m.cagr)],
   ['Volatility', (m) => pct(m.volatility)],
   ['Sharpe (0% risk-free)', (m) =>
     m.sharpe === null ? `Not available: ${m.sharpe_note ?? 'no reason given'}` : num(m.sharpe)],
-  ['Max drawdown', (m) =>
-    m.max_drawdown_start
-      ? `${pct(m.max_drawdown)} (${m.max_drawdown_start} to ${m.max_drawdown_end ?? '—'})`
-      : pct(m.max_drawdown)],
+  ['Max drawdown', (m) => pct(m.max_drawdown)],
+  ['Drawdown from', (m) => day(m.max_drawdown_start)],
+  ['Drawdown to', (m) => day(m.max_drawdown_end)],
   ['Turnover', (m) => `${num(m.turnover)}×`],
   ['Costs', (m) => pct(m.costs)],
   ['Exposure', (m) => pct(m.exposure)],
-  ['Sessions', (m) => m.sessions.toLocaleString('en-US')],
+  ['Sessions', (m) => num(m.sessions, 0)],
 ];
 
 export default function MetricsTable({
@@ -24,37 +25,13 @@ export default function MetricsTable({
   columns,
 }: {
   caption?: string;
-  columns: { name: string; metrics: Metrics }[];
+  columns: { name: string; metrics: SimulationMetrics | null | undefined }[];
 }) {
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm font-label">
-        <caption className="sr-only">{caption}</caption>
-        <thead>
-          <tr className="text-[10px] uppercase tracking-widest text-outline">
-            <th scope="col" className="p-2">Measure</th>
-            {columns.map((c) => (
-              <th key={c.name} scope="col" className="p-2">
-                {c.name}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {ROWS.map(([label, show]) => (
-            <tr key={label} className="border-t border-outline-variant/40">
-              <th scope="row" className="p-2 font-normal text-on-surface-variant">
-                {label}
-              </th>
-              {columns.map((c) => (
-                <td key={c.name} className="p-2 text-on-surface">
-                  {c.metrics ? show(c.metrics) : '—'}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <FigureTable
+      caption={caption}
+      head={['Measure', ...columns.map((c) => c.name)]}
+      rows={ROWS.map(([label, show]) => [label, ...columns.map((c) => (c.metrics ? show(c.metrics) : '—'))])}
+    />
   );
 }

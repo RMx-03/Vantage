@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { formatUtcDate } from '../../features/research/dateFormatters';
+import FigureTable from './FigureTable';
 import MicroLabel from './MicroLabel';
 
 export interface ChartSeries {
@@ -10,11 +12,13 @@ export interface ChartSeries {
 const STYLES = [
   { className: 'stroke-primary', dash: undefined },
   { className: 'stroke-outline', dash: '6 4' },
-  { className: 'stroke-on-surface-variant', dash: '2 3' },
+  { className: 'stroke-sev-info', dash: '2 3' },
   { className: 'stroke-primary-dim', dash: '10 3 2 3' },
 ];
 const WIDTH = 600;
 const HEIGHT = 220;
+/** Grid lines, from the highest value down to the lowest. */
+const TICKS = [0, 1 / 3, 2 / 3, 1];
 
 const finite = (v: number | null | undefined): v is number =>
   typeof v === 'number' && Number.isFinite(v);
@@ -39,11 +43,14 @@ export default function LineChart({
   dates,
   series,
   format,
+  fill = false,
 }: {
   title: string;
   dates: string[];
   series: ChartSeries[];
   format: (n: number) => string;
+  /** Takes the height of its box in place of a fixed one. */
+  fill?: boolean;
 }) {
   const [showTable, setShowTable] = useState(false);
   const all = series.flatMap((s) => s.values.filter(finite));
@@ -52,10 +59,11 @@ export default function LineChart({
   const span = hi - lo || 1;
   const x = (i: number) => (dates.length > 1 ? (i / (dates.length - 1)) * WIDTH : WIDTH / 2);
   const y = (v: number) => HEIGHT - ((v - lo) / span) * HEIGHT;
+  const middle = dates.length > 2 && dates[Math.floor(dates.length / 2)];
 
   return (
-    <figure className="flex flex-col gap-3">
-      <div className="flex flex-wrap gap-4">
+    <figure className={`flex flex-col gap-3 ${fill ? 'min-h-full' : ''}`}>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         {series.map((s, i) => (
           <span key={s.name} className="flex items-center gap-2">
             <svg aria-hidden="true" width="24" height="8">
@@ -72,75 +80,80 @@ export default function LineChart({
             <MicroLabel>{s.name}</MicroLabel>
           </span>
         ))}
-      </div>
-      <div className="flex gap-2">
-        <div className="flex flex-col justify-between text-right">
-          <MicroLabel>{format(hi)}</MicroLabel>
-          <MicroLabel>{format(lo)}</MicroLabel>
-        </div>
-        <svg
-          role="img"
-          aria-label={title}
-          viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-          preserveAspectRatio="none"
-          className="h-56 w-full border-l border-b border-outline-variant"
+        <button
+          type="button"
+          aria-pressed={showTable}
+          onClick={() => setShowTable((v) => !v)}
+          className={`ml-auto h-6 px-2 border font-label text-[10px] uppercase tracking-widest transition-colors ${
+            showTable
+              ? 'border-outline bg-surface-container-highest text-on-surface'
+              : 'border-outline-variant text-on-surface-variant hover:border-outline hover:text-on-surface'
+          }`}
         >
-          {series.map((s, i) => (
-            <path
-              key={s.name}
-              data-series={s.name}
-              d={pathFor(s.values, x, y)}
-              fill="none"
-              strokeWidth="2"
-              vectorEffect="non-scaling-stroke"
-              strokeDasharray={STYLES[i % STYLES.length].dash}
-              className={STYLES[i % STYLES.length].className}
-            />
-          ))}
-        </svg>
+          Data table
+        </button>
       </div>
-      <div className="flex justify-between pl-12">
-        <MicroLabel>{dates[0]}</MicroLabel>
-        <MicroLabel>{dates[dates.length - 1]}</MicroLabel>
-      </div>
-      <button
-        type="button"
-        aria-expanded={showTable}
-        onClick={() => setShowTable((v) => !v)}
-        className="self-start text-xs font-label uppercase tracking-widest text-on-surface-variant underline hover:text-on-surface"
-      >
-        {showTable ? 'Hide data table' : 'Show data table'}
-      </button>
-      {showTable && (
-        <div className="max-h-80 overflow-auto border border-outline-variant">
-          <table className="w-full text-left text-sm font-label">
-            <caption className="sr-only">{title}</caption>
-            <thead>
-              <tr>
-                <th scope="col" className="p-2">Date</th>
-                {series.map((s) => (
-                  <th key={s.name} scope="col" className="p-2">
-                    {s.name}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {dates.map((date, i) => (
-                <tr key={date} className="border-t border-outline-variant/40">
-                  <td className="p-2">{date}</td>
-                  {series.map((s) => {
-                    const v = s.values[i];
-                    return (
-                      <td key={s.name} className="p-2">
-                        {finite(v) ? format(v) : '—'}
-                      </td>
-                    );
-                  })}
-                </tr>
+      {showTable ? (
+        <div className={fill ? '' : 'max-h-72 overflow-auto'}>
+          <FigureTable
+            caption={title}
+            head={['Date', ...series.map((s) => s.name)]}
+            rows={dates.map((date, i) => [
+              formatUtcDate(date),
+              ...series.map(({ values }) => {
+                const v = values[i];
+                return finite(v) ? format(v) : '—';
+              }),
+            ])}
+          />
+        </div>
+      ) : (
+        <div className="flex-1 grid grid-cols-[auto_minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto] gap-x-2 gap-y-1">
+          {/* Each label sits on its line. */}
+          <div className="flex flex-col justify-between text-right -my-2">
+            {TICKS.map((t) => (
+              <MicroLabel key={t} className="leading-4 tabular-nums">{format(hi - t * (hi - lo))}</MicroLabel>
+            ))}
+          </div>
+          {/* The drawing is absolute, so its size never feeds back into the box it fills. */}
+          <div className={`relative ${fill ? 'min-h-32' : 'h-56 sm:h-72'}`}>
+            <svg
+              role="img"
+              aria-label={title}
+              viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+              preserveAspectRatio="none"
+              className="absolute inset-0 w-full h-full overflow-visible"
+            >
+              {TICKS.map((t) => (
+                <line
+                  key={t}
+                  x1={0}
+                  x2={WIDTH}
+                  y1={t * HEIGHT}
+                  y2={t * HEIGHT}
+                  vectorEffect="non-scaling-stroke"
+                  className="stroke-surface-container-highest"
+                />
               ))}
-            </tbody>
-          </table>
+              {series.map((s, i) => (
+                <path
+                  key={s.name}
+                  data-series={s.name}
+                  d={pathFor(s.values, x, y)}
+                  fill="none"
+                  strokeWidth="1.6"
+                  vectorEffect="non-scaling-stroke"
+                  strokeDasharray={STYLES[i % STYLES.length].dash}
+                  className={STYLES[i % STYLES.length].className}
+                />
+              ))}
+            </svg>
+          </div>
+          <div className="col-start-2 flex justify-between pt-1">
+            {[dates[0], middle, dates.length > 1 && dates[dates.length - 1]].map(
+              (date) => date && <MicroLabel key={date}>{formatUtcDate(date)}</MicroLabel>,
+            )}
+          </div>
         </div>
       )}
     </figure>

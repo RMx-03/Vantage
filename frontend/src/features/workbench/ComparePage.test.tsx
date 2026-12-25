@@ -72,6 +72,16 @@ describe('ComparePage', () => {
     expect(screen.getByRole('img', { name: /Value rebased to 100/ })).toBeVisible();
   });
 
+  it('lists what differs first, after the question', async () => {
+    renderCompare('?ids=exp-1,exp-2');
+    const table = await screen.findByRole('table', { name: /Assumptions/ });
+    const rows = within(table).getAllByRole('row').slice(1).map((r) => /differs/i.test(r.textContent ?? ''));
+    expect(rows[0]).toBe(true);
+    // Once a row agrees, every row after it does too.
+    expect(rows.slice(rows.indexOf(false))).not.toContain(true);
+    expect(rows).toContain(false);
+  });
+
   it('shows each research status and its findings side by side', async () => {
     renderCompare('?ids=exp-1,exp-2');
     const table = await screen.findByRole('table', { name: /Assumptions/ });

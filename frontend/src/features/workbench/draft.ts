@@ -17,6 +17,8 @@ export function readDraft(ownerId: string | null): ExperimentForm {
     const v = saved[k];
     if (typeof v === 'string' && (CHOICES[k]?.includes(v) ?? true)) (form as Record<FormField, string>)[k] = v;
   }
+  // A hold has no candidates to show; an older form could leave some behind.
+  if (form.template === 'buy_and_hold') form.candidates = '';
   return form;
 }
 
