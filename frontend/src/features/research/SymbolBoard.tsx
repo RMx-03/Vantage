@@ -1,56 +1,81 @@
-import type { ComponentProps } from 'react';
-import { Link } from 'react-router-dom';
+import { useState, type ComponentProps } from 'react';
 import type { ResearchSymbol } from '../../types/research';
+import { SYMBOL_SORT, keepListPlace } from '../../lib/tabState';
+import { readSession, writeSession } from '../../lib/sessionState';
+import { matchRank, useCompanies, useCompanyNames } from './companies';
+import ListBox, { ScrollRows, type ListSize } from './ListBox';
 import { NoSymbols, SymbolTable } from './SymbolTable';
+import { nextSort, parseSort, sortSymbols, type SortKey } from './symbolSort';
+import { useListFilter } from './useListFilter';
 
-/** The home page keeps room for the company list; every other symbol is one click away. */
-const PREVIEW = 6;
-
-/** The research page before a run is open: the user's most recent symbols, with values from their saved runs. */
+/** Every symbol the user has researched, with values from their saved runs. */
 export default function SymbolBoard({
+  ownerId,
+  size,
   symbols,
   onOpened,
   ...empty
 }: {
+  ownerId: string | null;
+  size: ListSize;
   /** All of the user's symbols, newest run first. */
   symbols: readonly ResearchSymbol[];
-  /** Called when a run or the full list opens, since the link that held focus is about to go. */
+  /** Called when a run opens, since the link that held focus is about to go. */
   onOpened: () => void;
 } & ComponentProps<typeof NoSymbols>) {
+  const [filter, changeFilter] = useListFilter('symbols', ownerId);
+  const [order, setOrder] = useState(() => readSession<string>(SYMBOL_SORT, ownerId));
+  const sort = parseSort(order ?? null);
+  const changeSort = (key: SortKey) => {
+    const next = nextSort(sort, key);
+    const text = next ? `${next.key}-${next.direction}` : undefined;
+    setOrder(text);
+    keepListPlace('symbols', null);
+    writeSession(SYMBOL_SORT, ownerId, text);
+  };
+  // Without the company list the filter still finds symbols.
+  const names = useCompanyNames(useCompanies(symbols.length > 0).data?.companies);
+  const text = filter.trim().toLowerCase();
+  const found = sortSymbols(
+    text ? symbols.filter((s) => matchRank([s.symbol], names.get(s.symbol) ?? '', text) !== null) : symbols,
+    sort,
+  );
+  const listed = symbols.length > 0;
+  const view = `${order ?? ''} ${filter}`;
+
   return (
-    <section
-      aria-labelledby="symbol-board-title"
-      className="flex flex-col shrink-0 max-h-[50%] bg-surface-container-low border border-outline-variant min-w-0"
+    <ListBox
+      list="symbols"
+      size={size}
+      title="Your symbols"
+      heading="h1"
+      count={listed ? `${text ? `${found.length} of ` : ''}${symbols.length}` : undefined}
+      note={listed ? 'Saved runs, not live prices' : undefined}
+      filter={
+        listed
+          ? { label: 'Filter your symbols', placeholder: 'Filter by symbol or company', value: filter, onChange: changeFilter }
+          : undefined
+      }
     >
-      <div className="flex items-center gap-3 px-3 h-9 shrink-0 border-b border-outline-variant/40">
-        <h1
-          id="symbol-board-title"
-          className="font-headline text-[11px] font-bold uppercase tracking-widest text-primary whitespace-nowrap"
-        >
-          Your symbols
-        </h1>
-        {symbols.length > 0 && (
-          <p className="mr-auto text-[10px] font-label text-outline truncate">
-            {symbols.length > PREVIEW && `${PREVIEW} most recent · `}From your saved runs, not live prices
-          </p>
-        )}
-        {symbols.length > PREVIEW && (
-          <Link
-            to="/app/research/symbols"
-            onClick={onOpened}
-            className="font-label text-[11px] text-on-surface underline underline-offset-4 decoration-outline hover:decoration-on-surface whitespace-nowrap"
-          >
-            View all {symbols.length}
-          </Link>
-        )}
-      </div>
-      <div className="@container min-h-0 overflow-auto">
-        {symbols.length > 0 ? (
-          <SymbolTable symbols={symbols.slice(0, PREVIEW)} onOpened={onOpened} />
-        ) : (
+      {!listed ? (
+        <div className="grow min-h-0 overflow-y-auto">
           <NoSymbols {...empty} />
-        )}
-      </div>
-    </section>
+        </div>
+      ) : found.length === 0 ? (
+        <p className="grow min-h-0 overflow-y-auto p-6 text-sm text-on-surface-variant">None of your symbols matches.</p>
+      ) : (
+        <ScrollRows list="symbols" ownerId={ownerId} view={view} total={found.length}>
+          {(rows) => (
+            <SymbolTable
+              symbols={found.slice(0, rows)}
+              total={found.length}
+              onOpened={onOpened}
+              sort={sort}
+              onSort={changeSort}
+            />
+          )}
+        </ScrollRows>
+      )}
+    </ListBox>
   );
 }

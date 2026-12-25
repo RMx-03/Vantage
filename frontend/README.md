@@ -62,8 +62,9 @@ Results use only the backend contract states: `informational`, `review`, `insuff
 | `/verify-email` | Confirms the token from a verification email |
 | `/reset-password` | Sets a new password from a reset email |
 | `/app` | redirects to `/app/research` |
-| `/app/research` | Research home: search, your 6 most recent symbols and the company list |
-| `/app/research/symbols` | Every symbol you have researched: filter, sort, 25 at a time |
+| `/app/research` | Research home: search, every symbol you have researched and the company list, each with a filter and its own scroll |
+| `/app/research/symbols` | The same page with your symbols at full size |
+| `/app/research/companies` | The same page with the company list at full size |
 | `/app/research/:runId` | A specific run — shareable |
 | `/app/workbench` | Your experiments: open, pick to compare, or start a new one (flag only) |
 | `/app/workbench/new` | Experiment form and plan preview (flag only) |

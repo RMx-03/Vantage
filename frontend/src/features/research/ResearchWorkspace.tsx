@@ -19,16 +19,22 @@ import { formatUtcDate } from './dateFormatters';
 import { lazy, Suspense } from 'react';
 import { reportModesEnabled } from '../../lib/flags';
 import { isReportMode } from '../../lib/displayPreferences';
-import { CREATED_RUNS, LAST_RESEARCH_PATH as LAST_PATH, SESSION_REPORT_MODE, forgetLastRun } from '../../lib/tabState';
+import {
+  CREATED_RUNS,
+  LAST_RESEARCH_PATH as LAST_PATH,
+  SESSION_REPORT_MODE,
+  forgetLastRun,
+  type HomeList,
+} from '../../lib/tabState';
 import { usePanel } from '../../lib/usePanel';
 import { useNewResearch } from './useNewResearch';
 import { readSession, useSessionValue, writeSession } from '../../lib/sessionState';
 import ReportLoadBoundary from './report/ReportLoadBoundary';
 import WorkspaceBar from './report/WorkspaceBar';
 import SymbolBoard from './SymbolBoard';
-import AllSymbols from './AllSymbols';
 import { useSymbols } from './useSymbols';
 import CompanyList from './CompanyList';
+import type { ListSize } from './ListBox';
 
 // Lazy, so the flagged report's panels stay out of the entry chunk flag-off users load.
 const FlaggedReport = lazy(() => import('./report/FlaggedReport'));
@@ -38,6 +44,13 @@ const loadingLine = (
     Loading research run...
   </p>
 );
+
+/** The addresses that show one of the home lists at full size. */
+const FULL_SIZE: Record<string, HomeList | undefined> = {
+  '/app/research/symbols': 'symbols',
+  '/app/research/companies': 'companies',
+};
+const LIST_TITLE: Record<HomeList, string> = { symbols: 'Your symbols', companies: 'US-listed companies' };
 
 const SYMBOL_PATTERN = /^[A-Z][A-Z0-9.]{0,9}$/;
 
@@ -72,9 +85,9 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
   const { pathname, search, state: navState, key: locationKey } = useLocation();
   const entryState = navState as { focusSearch?: boolean; blank?: boolean; panel?: string } | null;
   const blankRequested = entryState?.focusSearch === true;
-  const atSymbols = reportModesEnabled() && pathname === '/app/research/symbols';
+  const fullList = reportModesEnabled() ? FULL_SIZE[pathname] : undefined;
   const [redirectTo, setRedirectTo] = useState(() => {
-    if (runId || atSymbols || entryState?.blank) return undefined;
+    if (runId || fullList || entryState?.blank) return undefined;
     const path = readSession<string>(LAST_PATH, ownerId);
     return path?.startsWith('/app/research/') ? path : undefined;
   });
@@ -221,7 +234,7 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
   }
 
   const noRun = !runId && !redirectTo;
-  const atHome = noRun && !atSymbols;
+  const atHome = noRun && !fullList;
   useEffect(() => {
     if (noRun) forgetLastRun(ownerId);
   }, [noRun, ownerId]);
@@ -287,6 +300,7 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
     // The link or row that held the focus goes away with the page it leaves; keep the keyboard at the top of this one.
     const focusPage = () => shellRef.current?.focus({ preventScroll: true });
     const research = { label: 'Research', to: '/app/research', onClick: focusPage };
+    const sizeOf = (list: HomeList): ListSize => (!fullList ? 'half' : fullList === list ? 'full' : 'bar');
     const symbolList = {
       symbols: symbolsQuery.data ?? [],
       loading: symbolsQuery.isPending,
@@ -300,12 +314,12 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
       <div
         ref={shellRef}
         tabIndex={-1}
-        data-home-fit={atHome || undefined}
+        data-home-fit={noRun || undefined}
         className="w-full px-6 flex flex-col gap-3 outline-none data-home-fit:h-full has-[[data-report-fit]]:h-full has-[[data-report-fit]]:min-h-0"
       >
         <Breadcrumb
           path={atHome ? [] : [research]}
-          current={runId ? runLabel : atSymbols ? 'Your symbols' : 'Research'}
+          current={runId ? runLabel : fullList ? LIST_TITLE[fullList] : 'Research'}
           action={<NewLink label="New research" to="/app/research" state={{ focusSearch: true }} />}
         />
         {/* The report replaces the running panel silently, so its arrival is said here. */}
@@ -328,11 +342,10 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
         {!runId && (
           <>
             {newRunState}
-            {!starting && atSymbols && <AllSymbols {...symbolList} />}
-            {!starting && !atSymbols && (
+            {!starting && (
               <>
-                <SymbolBoard {...symbolList} />
-                <CompanyList ownerId={ownerId} onPick={pickSymbol} />
+                <SymbolBoard ownerId={ownerId} size={sizeOf('symbols')} {...symbolList} />
+                <CompanyList ownerId={ownerId} size={sizeOf('companies')} onPick={pickSymbol} />
               </>
             )}
           </>

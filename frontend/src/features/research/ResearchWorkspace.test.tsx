@@ -109,6 +109,7 @@ function renderWorkspace({ route = '/app/research' }: { route?: string; path?: s
       <Routes>
         <Route path="/app/research" element={<ResearchWorkspace />} />
         <Route path="/app/research/symbols" element={<ResearchWorkspace />} />
+        <Route path="/app/research/companies" element={<ResearchWorkspace />} />
         <Route path="/app/research/:runId" element={<ResearchWorkspace />} />
       </Routes>
     </QueryClientProvider>
@@ -1018,30 +1019,47 @@ describe('ResearchWorkspace report modes flag', () => {
     expect(screen.queryByText('Historical run result')).not.toBeInTheDocument();
   });
 
-  it('opens the full list of symbols beside the same search box, and its path leads home', async () => {
+  it('expands one list over the other, switches between them, and brings both back', async () => {
     vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
     vi.mocked(api.listSymbols).mockResolvedValue(
       toSymbols(Array.from({ length: 30 }, (_, i) => ({ ...msftInformationalRunV3, symbol: `S${i}`, run_id: `r${i}` }))),
     );
     renderWorkspace();
     const input = screen.getByLabelText('Ticker or company');
-    await userEvent.click(await screen.findByRole('link', { name: 'View all 30' }));
-    expect(screen.getByRole('searchbox', { name: 'Filter your symbols' })).toBeInTheDocument();
-    expect(screen.getAllByRole('rowheader')).toHaveLength(25);
+    expect(await screen.findAllByRole('rowheader')).toHaveLength(30);
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Filter your symbols' }), 's2');
+    expect(screen.getAllByRole('rowheader')).toHaveLength(11);
+
+    await userEvent.click(screen.getByRole('link', { name: 'Expand Your symbols' }));
     expect(screen.getByLabelText('Ticker or company')).toBe(input);
-    expect(screen.queryByRole('heading', { name: 'US-listed companies' })).toBeNull();
-    expect(document.body).not.toHaveFocus();
-    const path = screen.getByRole('navigation', { name: 'Breadcrumb' });
-    expect(within(path).getByText('Your symbols')).toHaveAttribute('aria-current', 'page');
-    await userEvent.click(within(path).getByRole('link', { name: 'Research' }));
-    expect(await screen.findByRole('heading', { name: 'US-listed companies' })).toBeInTheDocument();
+    expect(screen.getByRole('searchbox', { name: 'Filter your symbols' })).toHaveValue('s2');
+    expect(screen.getAllByRole('rowheader')).toHaveLength(11);
+    expect(screen.queryByRole('searchbox', { name: 'Filter companies' })).toBeNull();
+    // The same button brings both back, so it keeps the focus.
+    expect(screen.getByRole('link', { name: 'Show both lists' })).toHaveFocus();
+    const path = () => screen.getByRole('navigation', { name: 'Breadcrumb' });
+    expect(within(path()).getByText('Your symbols')).toHaveAttribute('aria-current', 'page');
+
+    await userEvent.click(screen.getByRole('link', { name: 'Expand US-listed companies' }));
+    expect(within(path()).getByText('US-listed companies')).toHaveAttribute('aria-current', 'page');
+    expect(screen.queryByRole('searchbox', { name: 'Filter your symbols' })).toBeNull();
+    expect(screen.getByRole('searchbox', { name: 'Filter companies' })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('link', { name: 'Show both lists' }));
+    expect(screen.getByRole('searchbox', { name: 'Filter your symbols' })).toHaveValue('s2');
+    expect(screen.getByRole('searchbox', { name: 'Filter companies' })).toBeInTheDocument();
+    expect(within(path()).queryByRole('link', { name: 'Research' })).toBeNull();
   });
 
-  it('opens the full list by its address, even after a run was left open in this tab', async () => {
+  it.each([
+    ['symbols', 'Filter your symbols'],
+    ['companies', 'Filter companies'],
+  ])('opens %s at full size by its address, even after a run was left open in this tab', async (list, filter) => {
     vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
     writeSession('last-research-path', 'user-a', `/app/research/${msReviewRunV3.run_id}`);
-    renderWorkspace({ route: '/app/research/symbols' });
-    expect(await screen.findByRole('link', { name: 'MSFT' })).toBeInTheDocument();
+    renderWorkspace({ route: `/app/research/${list}` });
+    if (list === 'symbols') expect(await screen.findByRole('link', { name: 'MSFT' })).toBeInTheDocument();
+    expect(screen.getAllByRole('searchbox').map((box) => box.getAttribute('aria-label'))).toEqual([filter]);
     expect(api.getResearchRun).not.toHaveBeenCalled();
   });
 
