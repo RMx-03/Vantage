@@ -17,7 +17,7 @@ describe('Workbench draft', () => {
   });
 
   it('ignores values the form cannot show, as the Workbench does', () => {
-    writeSession(WORKBENCH_DRAFT, ME, { ...EMPTY_FORM, template: 'old_template', lookback: '999', symbols: 42 });
+    writeSession(WORKBENCH_DRAFT, ME, { ...EMPTY_FORM, template: 'old_template', lookback: '999', symbols: 42, candidates: '20,100' });
     expect(readDraft(ME)).toEqual(EMPTY_FORM);
     expect(hasWorkbenchDraft(ME)).toBe(false);
   });

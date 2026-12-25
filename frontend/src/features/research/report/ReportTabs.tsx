@@ -59,7 +59,7 @@ export default function ReportTabs({
         role="tablist"
         aria-label={label}
         onKeyDown={onKeyDown}
-        className="flex items-end gap-1 px-1 border-b border-outline-variant/40 shrink-0 overflow-x-auto overflow-y-hidden"
+        className="flex max-sm:flex-wrap items-end gap-1 px-1 border-b border-outline-variant/40 shrink-0 overflow-x-auto overflow-y-hidden"
       >
         {tabs.map((t) => {
           const selected = t.id === current;

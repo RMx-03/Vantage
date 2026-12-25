@@ -43,13 +43,19 @@ export const EMPTY_FORM: ExperimentForm = {
 };
 
 const SYMBOL = /^[A-Z][A-Z0-9.]{0,9}$/;
+export const isTicker = (text: string): boolean => SYMBOL.test(text);
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const MAX_SYMBOLS = 50;
+export const MAX_SYMBOLS = 50;
 const MAX_CANDIDATES = 12;
 const MAX_RANGE_DAYS = 3653;
 const DAY_MS = 86_400_000;
 
 const int = (raw: string): number | null => (/^\s*\d+\s*$/.test(raw) ? Number(raw) : null);
+/** The tickers of a text, upper case, in order. */
+export const symbolList = (text: string): string[] => text.toUpperCase().split(/[\s,;]+/).filter(Boolean);
+/** The parameter pairs of a text, one per line, as "20,100" however the two were separated. */
+export const candidateList = (text: string): string[] =>
+  text.split('\n').map((line) => line.trim().replace(/[\s,/]+/g, ',')).filter(Boolean);
 const between = (n: number | null, lo: number, hi: number): n is number =>
   n !== null && n >= lo && n <= hi;
 
@@ -86,7 +92,7 @@ export function buildSpec(form: ExperimentForm): BuiltSpec {
     errors.hypothesis = 'Hypothesis: up to 1,000 characters.';
   if (form.notes.length > 4000) errors.notes = 'Notes: up to 4,000 characters.';
 
-  const symbols = form.symbols.toUpperCase().split(/[\s,]+/).filter(Boolean);
+  const symbols = symbolList(form.symbols);
   const duplicate = symbols.find((s, i) => symbols.indexOf(s) !== i);
   const invalid = symbols.find((s) => !SYMBOL.test(s));
   if (symbols.length === 0 || symbols.length > MAX_SYMBOLS)
@@ -116,20 +122,20 @@ export function buildSpec(form: ExperimentForm): BuiltSpec {
   const strategy = params(form.template, a, b, symbols.length);
   if ('field' in strategy) errors[strategy.field] = strategy.message;
 
-  const lines = form.candidates.split('\n').map((l) => l.trim()).filter(Boolean);
+  const lines = candidateList(form.candidates);
   const candidates: StrategyParams[] = [];
   if (lines.length > 0 && form.template === 'buy_and_hold')
     errors.candidates = 'Candidates: the equal-weight hold has no parameters to compare.';
   else if (lines.length > MAX_CANDIDATES)
-    errors.candidates = `Candidates: at most ${MAX_CANDIDATES} lines.`;
+    errors.candidates = `Candidates: at most ${MAX_CANDIDATES}.`;
   else {
-    for (const [i, line] of lines.entries()) {
+    for (const line of lines) {
       const parts = line.split(',').map(int);
       const built =
         parts.length === 2 ? params(form.template, parts[0], parts[1], symbols.length) : null;
       if (!built || 'field' in built) {
-        errors.candidates = `Candidates: line ${i + 1} needs two numbers in range, e.g. ${
-          form.template === 'sma_crossover' ? '20,100' : '126,3'
+        errors.candidates = `Candidates: ${line} needs two numbers in range, e.g. ${
+          form.template === 'sma_crossover' ? '20 / 100' : '126 / 3'
         }.`;
         break;
       }

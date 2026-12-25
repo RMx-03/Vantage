@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useState, type KeyboardEvent, type RefObject } from 'react';
 import type { Company } from '../../api/companies';
 import type { ResearchSymbol } from '../../types/research';
-import { matchRank, tickerFor, useCompanies, useCompanyNames } from './companies';
+import { bestMatches, matchRank, suggestedOption, tickerFor, useCompanies, useCompanyNames } from './companies';
 import { formatUtcDate } from './dateFormatters';
 import { runToOpen } from './symbolSort';
 import { useSymbols } from './useSymbols';
@@ -27,16 +27,8 @@ function search(
   companies: readonly Company[],
   names: ReadonlyMap<string, string>,
 ) {
-  const best = <T,>(items: readonly T[], rank: (item: T) => ReturnType<typeof matchRank>, max: number) => {
-    const ranked: T[][] = [[], [], []];
-    for (const item of items) {
-      const r = rank(item);
-      if (r !== null) ranked[r].push(item);
-    }
-    return { items: ranked.flat().slice(0, max), exact: ranked[0].length > 0 };
-  };
-  const mine = best(symbols, (s) => matchRank([s.symbol], names.get(s.symbol) ?? '', text), MAX_SYMBOLS);
-  const listed = best(companies, ([ticker, name, , , , others]) => matchRank([ticker, ...others], name, text), MAX_COMPANIES);
+  const mine = bestMatches(symbols, (s) => matchRank([s.symbol], names.get(s.symbol) ?? '', text), MAX_SYMBOLS);
+  const listed = bestMatches(companies, ([ticker, name, , , , others]) => matchRank([ticker, ...others], name, text), MAX_COMPANIES);
   return {
     knownTicker: mine.exact || listed.exact,
     runs: mine.items.map((s): Option => ({
@@ -86,11 +78,7 @@ export default function SymbolSearch({
     [open, text, symbols, companies, names],
   );
   const options = found ? [...found.runs, ...found.companies] : NONE;
-  // Enter runs what was typed, unless that reads as a company's name: a whole word of one ("ford"),
-  // or longer than the tickers of funds, which the company list does not have ("micro", not "spy").
-  const named = (o: Option) => ` ${o.name.toLowerCase().replace(/[^a-z0-9]+/g, ' ')} `.includes(` ${text} `);
-  const unknown = !found?.knownTicker;
-  const suggested = !valid || (unknown && text.length > 4) ? 0 : unknown ? options.findIndex(named) : -1;
+  const suggested = suggestedOption(options, text, { valid, known: Boolean(found?.knownTicker) });
   const active = Math.min(moved ?? suggested, options.length - 1);
 
   useEffect(() => {

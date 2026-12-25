@@ -1,225 +1,271 @@
-import { useEffect, useRef, type FormEvent, type ReactNode } from 'react';
-import { MicroLabel, Panel } from '../../components/ui';
+import type { ReactNode } from 'react';
 import type { Template } from '../../types/experiments';
-import type { ExperimentForm as Form, FormErrors, FormField } from './specBuilder';
+import ReportPanel from '../research/report/ReportPanel';
+import CandidateInput from './CandidateInput';
+import {
+  MAX_SYMBOLS,
+  symbolList,
+  type ExperimentForm as Form,
+  type FormErrors,
+  type FormField,
+} from './specBuilder';
+import SymbolPicker from './SymbolPicker';
 
 const INPUT =
-  'w-full bg-surface-container-lowest border border-outline-variant focus:border-primary focus:outline-none text-on-surface font-label p-3 placeholder:text-outline-variant aria-[invalid=true]:border-error';
-const BUTTON =
-  'px-6 py-3 text-xs font-bold font-label uppercase tracking-widest transition-opacity disabled:opacity-50 disabled:cursor-not-allowed';
+  'w-full bg-surface-container border border-outline-variant focus:border-primary focus:outline-none text-on-surface placeholder:text-outline aria-[invalid=true]:border-error transition-colors';
+const LINE = `${INPUT} h-9 px-2.5 font-label text-[13px] scheme-dark`;
+const LABEL = 'font-label text-[10px] uppercase tracking-widest text-outline';
 
-const TEMPLATES: { value: Template; label: string }[] = [
-  { value: 'buy_and_hold', label: 'Equal-weight hold' },
-  { value: 'sma_crossover', label: 'Moving-average crossover' },
-  { value: 'momentum_top_k', label: 'Momentum, top k monthly' },
+// Not ten years: price history starts in 2016, too late for the momentum template's warm-up.
+const PERIODS = [1, 3, 5, 8];
+const yearsAgo = (years: number): string => {
+  const now = new Date();
+  return new Date(Date.UTC(now.getUTCFullYear() - years, now.getUTCMonth(), now.getUTCDate())).toISOString().slice(0, 10);
+};
+
+const TEMPLATES: { value: Template; label: string; rule: string; sketch: ReactNode }[] = [
+  {
+    value: 'buy_and_hold',
+    label: 'Equal-weight hold',
+    rule: 'Start with equal parts of every symbol and hold them to the end.',
+    sketch: <path d="M2 34 16 28 28 31 42 18 54 20 70 6" />,
+  },
+  {
+    value: 'sma_crossover',
+    label: 'Moving-average crossover',
+    rule: 'Hold the symbols whose fast average is above their slow one; otherwise cash.',
+    sketch: (
+      <>
+        <path d="M2 30C16 36 24 30 34 20S56 4 70 10" />
+        <path d="M2 24C20 28 34 26 46 20S62 12 70 12" strokeDasharray="4 3" className="opacity-60" />
+      </>
+    ),
+  },
+  {
+    value: 'momentum_top_k',
+    label: 'Momentum, top k',
+    rule: 'At each month end, hold the k symbols with the strongest past return.',
+    sketch: (
+      <>
+        <path d="M4 11h60M4 21h44" strokeWidth="6" />
+        <path d="M4 31h26" strokeWidth="6" className="opacity-30" />
+      </>
+    ),
+  },
 ];
 
-interface Props {
-  value: Form;
-  errors: FormErrors;
-  /** Counts checks, so a repeated failure inserts a fresh alert that is announced. */
-  attempt: number;
-  onChange: (field: FormField, value: string) => void;
-  onPreview: () => void;
-  onSubmit: () => void;
-  previewing: boolean;
-  submitting: boolean;
-  /** Resets the form; offered only when it holds something. */
-  onClear: () => void;
-  canClear: boolean;
-}
-
+/** The three numbered parts of a new experiment. The page around it holds the form element and the plan. */
 export default function ExperimentForm({
   value,
   errors,
-  attempt,
   onChange,
-  onPreview,
-  onSubmit,
-  previewing,
-  submitting,
-  onClear,
-  canClear,
-}: Props) {
-  const field = (name: FormField, label: string, hint?: string) => ({
-    name,
+  onTemplate,
+  ownerId,
+}: {
+  value: Form;
+  errors: FormErrors;
+  onChange: (changes: Partial<Form>) => void;
+  onTemplate: (template: Template) => void;
+  ownerId: string | null;
+}) {
+  /** What a field's label, control and message share. */
+  const bind = (name: FormField, label: string, hint?: string) => ({
     label,
     hint,
+    id: `exp-${name}`,
     error: errors[name],
+  });
+  const text = (name: FormField) => ({
+    id: `exp-${name}`,
     value: value[name],
-    onChange: (next: string) => onChange(name, next),
+    'aria-invalid': errors[name] ? true : undefined,
+    'aria-describedby': errors[name] ? `exp-${name}-error` : undefined,
+    onChange: (e: { target: { value: string } }) => onChange({ [name]: e.target.value }),
+  });
+  const chips = (name: 'symbols' | 'candidates') => ({
+    id: `exp-${name}`,
+    value: value[name],
+    invalid: Boolean(errors[name]),
+    describedBy: errors[name] ? `exp-${name}-error` : undefined,
+    onChange: (next: string) => onChange({ [name]: next }),
   });
 
-  const formRef = useRef<HTMLFormElement>(null);
-  const invalid = Object.keys(errors).length;
-  // Each failed check sets a new errors object: take the user to the first problem.
-  useEffect(() => {
-    formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
-  }, [errors]);
-
-  // The button disables itself; hand focus to the first field rather than lose it.
-  const clear = () => {
-    onClear();
-    formRef.current?.querySelector<HTMLElement>('input, textarea, select')?.focus();
-  };
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    onSubmit();
-  };
+  const sma = value.template === 'sma_crossover';
 
   return (
-    <Panel className="flex flex-col gap-6">
-      <form ref={formRef} onSubmit={submit} noValidate className="flex flex-col gap-6">
-        {invalid > 0 && (
-          <p key={attempt} role="alert" className="text-sm text-error font-body">
-            Fix {invalid} {invalid === 1 ? 'field' : 'fields'} before continuing.
-          </p>
-        )}
-        <Field {...field('question', 'Question', 'What do you want to learn?')} multiline />
-        <Field {...field('hypothesis', 'Hypothesis', 'Optional')} multiline />
-        <div className="grid gap-6 md:grid-cols-[2fr_1fr]">
-          <Field {...field('symbols', 'Symbols', 'Up to 50, separated by spaces or commas')} />
-          <Field {...field('benchmark', 'Benchmark')} />
+    <div className="@container min-w-0 flex flex-col gap-3">
+      <ReportPanel title="1 · Question" aux="What do you want to learn?" bodyClassName="p-3 flex flex-col gap-2.5">
+        <Field {...bind('question', 'Question')}>
+          <textarea {...text('question')} rows={2} className={`${INPUT} px-2.5 py-2 font-body text-sm`} />
+        </Field>
+        <div className="grid gap-3 @lg:grid-cols-2">
+          <Field {...bind('hypothesis', 'Hypothesis', 'optional')}>
+            <textarea
+              {...text('hypothesis')}
+              rows={2}
+              placeholder="What you expect to see, and why"
+              className={`${INPUT} px-2.5 py-2 font-body text-sm`}
+            />
+          </Field>
+          <Field {...bind('notes', 'Notes', 'optional, private')}>
+            <textarea
+              {...text('notes')}
+              rows={2}
+              placeholder="Anything to remember about this experiment"
+              className={`${INPUT} px-2.5 py-2 font-body text-sm`}
+            />
+          </Field>
         </div>
-        <div className="grid gap-6 md:grid-cols-3">
-          <Field {...field('start', 'Start date')} type="date" />
-          <Field {...field('end', 'End date', 'Optional; latest session if empty')} type="date" />
-          <Field {...field('cost_bps', 'Cost per side', 'Basis points')} type="number" />
-        </div>
+      </ReportPanel>
 
-        <div className="flex flex-col gap-2">
-          <label htmlFor="exp-template" className="text-xs font-label text-outline uppercase tracking-widest">
-            Template
-          </label>
-          <select
-            id="exp-template"
-            value={value.template}
-            onChange={(e) => onChange('template', e.target.value)}
-            className={INPUT}
-          >
-            {TEMPLATES.map((t) => (
-              <option key={t.value} value={t.value}>
-                {t.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {value.template === 'sma_crossover' && (
-          <div className="grid gap-6 md:grid-cols-2">
-            <Field {...field('fast', 'Fast average', 'Sessions, 5 to 100')} type="number" />
-            <Field {...field('slow', 'Slow average', 'Sessions, 20 to 250')} type="number" />
-          </div>
-        )}
-        {value.template === 'momentum_top_k' && (
-          <div className="grid gap-6 md:grid-cols-2">
-            <div className="flex flex-col gap-2">
-              <label htmlFor="exp-lookback" className="text-xs font-label text-outline uppercase tracking-widest">
-                Lookback
-              </label>
-              <select
-                id="exp-lookback"
-                value={value.lookback}
-                onChange={(e) => onChange('lookback', e.target.value)}
-                className={INPUT}
-              >
-                <option value="126">126 sessions</option>
-                <option value="252">252 sessions</option>
-              </select>
+      <ReportPanel
+        title="2 · Symbols and period"
+        aux={`${symbolList(value.symbols).length} of ${MAX_SYMBOLS}`}
+        bodyClassName="p-3 flex flex-col gap-3"
+      >
+        <Field {...bind('symbols', 'Symbols')}>
+          <SymbolPicker {...chips('symbols')} ownerId={ownerId} />
+        </Field>
+        <div className="grid grid-cols-2 gap-3 @2xl:grid-cols-[auto_repeat(2,minmax(8.5rem,1fr))_repeat(2,minmax(0,1fr))]">
+          <div className="col-span-2 @2xl:col-span-1 flex flex-col gap-1">
+            <span id="exp-period" className={LABEL}>
+              Period
+            </span>
+            <div role="group" aria-labelledby="exp-period" className="flex self-start h-9 border border-outline-variant">
+              {PERIODS.map((years) => {
+                const start = yearsAgo(years);
+                const on = value.start === start && !value.end;
+                return (
+                  <button
+                    key={years}
+                    type="button"
+                    aria-label={`Last ${years} ${years === 1 ? 'year' : 'years'}`}
+                    aria-pressed={on}
+                    onClick={() => onChange({ start, end: '' })}
+                    className={`px-2.5 not-first:border-l border-outline-variant/40 font-label text-xs transition-colors ${
+                      on ? 'bg-surface-container-highest font-bold text-on-surface' : 'text-outline hover:text-on-surface'
+                    }`}
+                  >
+                    {years}Y
+                  </button>
+                );
+              })}
             </div>
-            <Field {...field('k', 'Top k', 'Names held, 1 to 10')} type="number" />
+          </div>
+          <Field {...bind('start', 'Start date')}>
+            <input {...text('start')} type="date" className={LINE} />
+          </Field>
+          <Field {...bind('end', 'End date', 'or latest')}>
+            <input {...text('end')} type="date" className={LINE} />
+          </Field>
+          <Field {...bind('benchmark', 'Benchmark')}>
+            <input {...text('benchmark')} type="text" autoComplete="off" spellCheck={false} className={LINE} />
+          </Field>
+          <Field {...bind('cost_bps', 'Cost', 'bps per side')}>
+            <input {...text('cost_bps')} type="number" className={LINE} />
+          </Field>
+        </div>
+      </ReportPanel>
+
+      <ReportPanel title="3 · Template" aux="The rule the simulation follows" bodyClassName="p-3 flex flex-col gap-3">
+        <div role="radiogroup" aria-label="Template" className="grid gap-2 @xl:grid-cols-3">
+          {TEMPLATES.map(({ value: template, label, rule, sketch }) => (
+            <label
+              key={template}
+              className="relative flex items-start gap-3 p-2.5 border border-outline-variant bg-surface-container cursor-pointer hover:border-outline has-checked:border-primary has-checked:bg-surface-container-high has-focus-visible:ring-1 has-focus-visible:ring-primary transition-colors"
+            >
+              <input
+                type="radio"
+                name="template"
+                value={template}
+                checked={value.template === template}
+                onChange={() => onTemplate(template)}
+                aria-describedby={`exp-rule-${template}`}
+                aria-label={label}
+                className="sr-only"
+              />
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 72 40"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                className="w-14 h-8 shrink-0 self-center text-primary @xl:hidden @4xl:block"
+              >
+                {sketch}
+              </svg>
+              <span className="min-w-0">
+                <span className="block font-body text-[13px] font-bold text-on-surface">{label}</span>
+                <span id={`exp-rule-${template}`} className="block font-body text-xs text-on-surface-variant">
+                  {rule}
+                </span>
+              </span>
+            </label>
+          ))}
+        </div>
+        {value.template !== 'buy_and_hold' && (
+          <div className="grid grid-cols-2 gap-3 @2xl:grid-cols-[8.5rem_8.5rem_minmax(0,1fr)]">
+            {sma ? (
+              <>
+                <Field {...bind('fast', 'Fast average', '5–100')}>
+                  <input {...text('fast')} type="number" className={LINE} />
+                </Field>
+                <Field {...bind('slow', 'Slow average', '20–250')}>
+                  <input {...text('slow')} type="number" className={LINE} />
+                </Field>
+              </>
+            ) : (
+              <>
+                <Field {...bind('lookback', 'Lookback')}>
+                  <select {...text('lookback')} className={LINE}>
+                    <option value="126">126 sessions</option>
+                    <option value="252">252 sessions</option>
+                  </select>
+                </Field>
+                <Field {...bind('k', 'Top k', '1–10')}>
+                  <input {...text('k')} type="number" className={LINE} />
+                </Field>
+              </>
+            )}
+            <div className="col-span-2 @2xl:col-span-1 min-w-0">
+              <Field {...bind('candidates', 'Candidates', 'optional, up to 12 to compare by walk-forward')}>
+                <CandidateInput
+                  // Text left in the box belongs to the template it was typed for.
+                  key={value.template}
+                  {...chips('candidates')}
+                  placeholder={sma ? 'fast / slow, e.g. 20 / 100' : 'lookback / k, e.g. 126 / 3'}
+                />
+              </Field>
+            </div>
           </div>
         )}
-        {value.template !== 'buy_and_hold' && (
-          <Field
-            {...field(
-              'candidates',
-              'Candidates',
-              `Optional walk-forward grid, one per line: ${
-                value.template === 'sma_crossover' ? 'fast,slow' : 'lookback,k'
-              }`
-            )}
-            multiline
-          />
-        )}
-        <Field {...field('notes', 'Notes', 'Optional, private')} multiline />
-
-        <div className="flex flex-col gap-3 md:flex-row">
-          <button
-            type="button"
-            onClick={onPreview}
-            disabled={previewing}
-            className={`${BUTTON} border border-outline-variant bg-surface-container text-on-surface hover:bg-surface-container-highest`}
-          >
-            {previewing ? 'Previewing…' : 'Preview plan'}
-          </button>
-          <button
-            type="submit"
-            disabled={submitting}
-            className={`${BUTTON} bg-primary text-on-primary hover:opacity-90`}
-          >
-            {submitting ? 'Starting…' : 'Run simulation'}
-          </button>
-          <button
-            type="button"
-            onClick={clear}
-            disabled={!canClear || submitting}
-            className={`${BUTTON} md:ml-auto border border-transparent text-on-surface-variant hover:text-on-surface hover:border-outline-variant`}
-          >
-            Clear form
-          </button>
-        </div>
-      </form>
-    </Panel>
+      </ReportPanel>
+    </div>
   );
 }
 
 function Field({
-  name,
+  id,
   label,
   hint,
   error,
-  value,
-  onChange,
-  type = 'text',
-  multiline = false,
+  children,
 }: {
-  name: FormField;
+  id: string;
   label: string;
   hint?: string;
   error?: string;
-  value: string;
-  onChange: (value: string) => void;
-  type?: string;
-  multiline?: boolean;
+  children: ReactNode;
 }) {
-  const id = `exp-${name}`;
-  const describedBy = [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ');
-  const shared = {
-    id,
-    value,
-    'aria-invalid': error ? true : undefined,
-    'aria-describedby': describedBy || undefined,
-    className: INPUT,
-  };
-  let control: ReactNode;
-  if (multiline) {
-    control = <textarea {...shared} rows={2} onChange={(e) => onChange(e.target.value)} />;
-  } else {
-    control = <input {...shared} type={type} onChange={(e) => onChange(e.target.value)} />;
-  }
   return (
-    <div className="flex flex-col gap-2">
-      <label htmlFor={id} className="text-xs font-label text-outline uppercase tracking-widest">
+    <div className="min-w-0 flex flex-col gap-1">
+      <label htmlFor={id} className={`${LABEL} truncate`}>
         {label}
+        {hint && <span className="normal-case tracking-normal"> · {hint}</span>}
       </label>
-      {control}
-      {hint && <MicroLabel className="normal-case tracking-normal">
-        <span id={`${id}-hint`}>{hint}</span>
-      </MicroLabel>}
+      {children}
       {error && (
-        <p id={`${id}-error`} className="text-sm text-error font-body">
+        <p id={`${id}-error`} className="font-body text-xs text-error">
           {error}
         </p>
       )}

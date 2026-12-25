@@ -1,12 +1,19 @@
 import { useQueries } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { getExperiment } from '../../api/experiments';
-import { LineChart, MicroLabel, Panel, PanelHeader } from '../../components/ui';
+import { FigureTable, LineChart, MicroLabel } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
 import { SURVIVORSHIP_LABEL, type Experiment } from '../../types/experiments';
+import { formatUtcDate } from '../research/dateFormatters';
+import ReportPanel from '../research/report/ReportPanel';
+import { useFitsViewport } from '../research/report/useFitsViewport';
 import MetricsTable from './MetricsTable';
 import WorkbenchShell from './WorkbenchShell';
 import { describeStrategy, num } from './format';
+
+/** The heading row brings its own space above. */
+const TABLE_BODY = 'px-3 pb-2';
 
 const ASSUMPTIONS: [string, (e: Experiment) => string][] = [
   ['Research status', (e) => e.research_status ?? e.status],
@@ -18,8 +25,7 @@ const ASSUMPTIONS: [string, (e: Experiment) => string][] = [
   ['Template', (e) => describeStrategy(e.spec.strategy)],
   ['Symbols', (e) => e.spec.symbols.join(', ')],
   ['Benchmark', (e) => e.spec.benchmark ?? 'SPY'],
-  ['Start', (e) => e.spec.start],
-  ['End', (e) => e.spec.end ?? 'latest'],
+  ['Period', (e) => `${formatUtcDate(e.spec.start)} → ${e.spec.end ? formatUtcDate(e.spec.end) : 'latest'}`],
   ['Cost per side', (e) => `${e.spec.cost_bps ?? 10} bps`],
   ['Candidates', (e) => String(e.spec.candidates?.length ?? 0)],
   ['Engine', (e) => e.result?.engine_version ?? e.versions.engine ?? '—'],
@@ -49,11 +55,12 @@ export default function ComparePage() {
     })),
   });
 
-  // The picks go back with it, ready to change.
-  const shell = (body: React.ReactNode) => (
-    <WorkbenchShell current="Compare" pick={ids.join(',')}>
-      <h1 className="text-2xl font-extrabold tracking-tight text-primary">Compare experiments</h1>
-      <p className="text-sm text-on-surface font-body border-l-2 border-outline pl-3">{SURVIVORSHIP_LABEL}</p>
+  const fits = useFitsViewport();
+  const shell = (body: ReactNode, fit = false) => (
+    // The picks go back with it, ready to change.
+    <WorkbenchShell current="Compare" pick={ids.join(',')} fit={fit}>
+      <h1 className="sr-only">Compare experiments</h1>
+      <p className="shrink-0 font-label text-[11px] text-on-surface-variant">{SURVIVORSHIP_LABEL}</p>
       {body}
     </WorkbenchShell>
   );
@@ -66,61 +73,52 @@ export default function ComparePage() {
 
   const names = experiments.map((_, i) => `Experiment ${i + 1}`);
   const chart = rebased(experiments);
+  const question = (e: Experiment) => e.spec.question;
+  const compared = [['Question', question] as const, ...ASSUMPTIONS].map(([label, value]) => ({
+    label,
+    value,
+    differs: new Set(experiments.map(value)).size > 1,
+  }));
+  // The question names each column, so it leads; then whatever sets the experiments apart.
+  const rank = (row: (typeof compared)[number]) => (row.value === question ? 0 : row.differs ? 1 : 2);
+  const rows = compared.sort((a, b) => rank(a) - rank(b));
+  const box = (table: ReactNode) => (fits ? table : <div className="overflow-x-auto">{table}</div>);
+
   return shell(
     <>
-      <Panel className="flex flex-col gap-4">
-        <PanelHeader icon="rule">Assumptions</PanelHeader>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm font-label">
-            <caption className="sr-only">Assumptions</caption>
-            <thead>
-              <tr className="text-[10px] uppercase tracking-widest text-outline">
-                <th scope="col" className="p-2">Assumption</th>
-                {names.map((n) => (
-                  <th key={n} scope="col" className="p-2">{n}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              <tr className="border-t border-outline-variant/40">
-                <th scope="row" className="p-2 font-normal text-on-surface-variant">Question</th>
-                {experiments.map((e) => (
-                  <td key={e.id} className="p-2 font-body">
-                    <Link to={`/app/workbench/${e.id}`} className="underline">{e.spec.question}</Link>
-                  </td>
-                ))}
-              </tr>
-              {ASSUMPTIONS.map(([label, value]) => {
-                const values = experiments.map(value);
-                const differs = new Set(values).size > 1;
-                return (
-                  <tr key={label} className={`border-t border-outline-variant/40 ${differs ? 'bg-surface-container-high' : ''}`}>
-                    <th scope="row" className="p-2 font-normal text-on-surface-variant">
-                      {label}
-                      {differs && <MicroLabel className="ml-2 text-primary">differs</MicroLabel>}
-                    </th>
-                    {values.map((v, i) => (
-                      <td key={experiments[i].id} className="p-2">{v}</td>
-                    ))}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </Panel>
-
-      <Panel className="flex flex-col gap-4">
-        <PanelHeader icon="table_chart">Metrics</PanelHeader>
-        <MetricsTable
-          columns={experiments.map((e, i) => ({ name: names[i], metrics: e.result?.metrics }))}
-        />
-      </Panel>
-
-      <Panel className="flex flex-col gap-4">
-        <PanelHeader icon="show_chart">Net value</PanelHeader>
-        <LineChart title="Value rebased to 100" dates={chart.dates} series={chart.series} format={(n) => num(n, 1)} />
-      </Panel>
-    </>
+      <div className={fits ? 'flex-1 min-h-0 grid grid-cols-2 grid-rows-[minmax(0,1fr)] gap-3' : 'flex flex-col gap-3'}>
+        <ReportPanel title="Value rebased to 100" fit={fits}>
+          <LineChart title="Value rebased to 100" dates={chart.dates} series={chart.series} format={(n) => num(n, 1)} fill={fits} />
+        </ReportPanel>
+        <ReportPanel title="Metrics" fit={fits} bodyClassName={TABLE_BODY}>
+          {box(<MetricsTable columns={experiments.map((e, i) => ({ name: names[i], metrics: e.result?.metrics }))} />)}
+        </ReportPanel>
+      </div>
+      <ReportPanel title="Assumptions" aux="Differences first" fit={fits} bodyClassName={TABLE_BODY} className={fits ? 'shrink-0 max-h-[45%]' : ''}>
+        {box(
+          <FigureTable
+            caption="Assumptions"
+            head={['Assumption', ...names]}
+            text={names.length + 1}
+            rows={rows.map(({ label, value, differs }) => [
+              <>
+                {label}
+                {differs && <MicroLabel className="ml-2 text-primary">differs</MicroLabel>}
+              </>,
+              ...experiments.map((e) =>
+                value === question ? (
+                  <Link to={`/app/workbench/${e.id}`} className="font-body underline [overflow-wrap:anywhere]">
+                    {e.spec.question}
+                  </Link>
+                ) : (
+                  value(e)
+                ),
+              ),
+            ])}
+          />,
+        )}
+      </ReportPanel>
+    </>,
+    fits,
   );
 }

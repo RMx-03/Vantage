@@ -1,13 +1,18 @@
 import type { StrategyParams } from '../../types/experiments';
 
-export const pct = (n: number | null | undefined): string =>
-  n === null || n === undefined ? '—' : `${(n * 100).toFixed(2)}%`;
+type Maybe = number | null | undefined;
 
-export const num = (n: number | null | undefined, digits = 2): string =>
-  n === null || n === undefined ? '—' : n.toLocaleString('en-US', {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  });
+export const num = (n: Maybe, digits = 2): string =>
+  n === null || n === undefined
+    ? '—'
+    : n
+        .toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })
+        .replace('-', '−');
+
+export const pct = (n: Maybe): string => (n === null || n === undefined ? '—' : `${num(n * 100)}%`);
+
+/** A gain or loss, which says its direction in writing too. */
+export const signedPct = (n: Maybe): string => `${n && n > 0 ? '+' : ''}${pct(n)}`;
 
 export function describeStrategy(params: StrategyParams): string {
   if (params.template === 'sma_crossover')

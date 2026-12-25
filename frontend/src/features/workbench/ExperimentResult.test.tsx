@@ -30,6 +30,8 @@ function renderResult(experiment: Experiment, state?: object) {
   );
 }
 
+const openTab = async (name: string) => userEvent.click(await screen.findByRole('tab', { name }));
+
 afterEach(() => vi.restoreAllMocks());
 
 describe('ExperimentResult', () => {
@@ -43,8 +45,39 @@ describe('ExperimentResult', () => {
       '12.34%'
     );
     expect(screen.getByRole('img', { name: /Simulated value/ })).toBeVisible();
+    await openTab('Trades');
     expect(screen.getByRole('table', { name: /Simulated trades/ })).toHaveTextContent('AAPL');
+    await openTab('Costs');
     expect(screen.getByRole('table', { name: /Cost stress/ })).toHaveTextContent('20');
+    await openTab('Versions');
+    expect(screen.getByText('inputs-hash-0123456789')).toBeVisible();
+  });
+
+  it('puts the key figures first, with the benchmark under each', async () => {
+    renderResult(succeeded);
+    const figure = (await screen.findByText('Total return', { selector: 'dt' })).parentElement!;
+    expect(figure).toHaveTextContent('+12.34%');
+    expect(figure).toHaveTextContent('SPY +8.00%');
+    const sharpe = screen.getByText('Sharpe', { selector: 'dt' }).parentElement!;
+    expect(sharpe).toHaveTextContent('0.91');
+    expect(sharpe).toHaveTextContent('SPY —');
+    expect(screen.getByText('Max drawdown', { selector: 'dt' }).parentElement).toHaveTextContent('−15.20%');
+  });
+
+  it('keeps the open tab, and the picks to go back with, across the visit', async () => {
+    renderResult(succeeded, { pick: 'exp-1,exp-2' });
+    await openTab('Costs');
+    expect(screen.getByRole('tab', { name: 'Costs' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('link', { name: 'Workbench' })).toHaveAttribute(
+      'href',
+      '/app/workbench?pick=exp-1,exp-2'
+    );
+  });
+
+  it('says why there is no walk-forward evaluation', async () => {
+    renderResult(succeeded);
+    await openTab('Walk-forward');
+    expect(screen.getByText(/No candidates were given/)).toBeVisible();
   });
 
   it('shows the reason when Sharpe is not available', async () => {
@@ -78,6 +111,7 @@ describe('ExperimentResult', () => {
         walk_forward: { status: 'insufficient_data', windows: [], trials: [], trial_count: 0 },
       },
     });
+    await openTab('Walk-forward');
     expect(await screen.findByText(/too little history for three walk-forward windows/i)).toBeVisible();
   });
 
@@ -105,8 +139,9 @@ describe('ExperimentResult', () => {
         },
       },
     });
+    await openTab('Walk-forward');
     const table = await screen.findByRole('table', { name: /Walk-forward windows/ });
-    expect(table).toHaveTextContent('2022-01-03');
+    expect(table).toHaveTextContent('Jan 3, 2022');
     expect(screen.getByText(/4 candidate trials/)).toBeVisible();
   });
 
@@ -140,8 +175,9 @@ describe('ExperimentResult', () => {
         },
       },
     });
+    await openTab('Walk-forward');
     const windows = await screen.findByRole('table', { name: /Walk-forward windows/ });
-    expect(within(windows).getByRole('row', { name: /2022-01-03/ })).toHaveTextContent(
+    expect(within(windows).getByRole('row', { name: /Jan 3, 2022/ })).toHaveTextContent(
       'MA crossover 20/100'
     );
     const trials = screen.getByRole('table', { name: /Candidate trials/ });
@@ -207,6 +243,7 @@ describe('ExperimentResult', () => {
   it('says how many fills there were when only the first are stored', async () => {
     const result = { ...succeeded.result!, trade_count: 12345 };
     renderResult({ ...succeeded, result });
+    await openTab('Trades');
     expect(await screen.findByText(/Showing 1 of 12,345 simulated fills/)).toBeVisible();
     expect(screen.getByText(/exports hold the first 1/)).toBeVisible();
   });
@@ -231,7 +268,7 @@ describe('ExperimentResult', () => {
   it('has research actions only, never trade actions', async () => {
     renderResult(succeeded);
     await screen.findByRole('heading', { name: succeeded.spec.question });
-    const names = screen.getAllByRole('button').map((b) => b.textContent ?? '');
+    const names = screen.getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent ?? '');
     expect(names.join(' ')).not.toMatch(/buy|sell|trade|order|execute|approve/i);
   });
 });

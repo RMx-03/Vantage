@@ -35,9 +35,13 @@ describe('LineChart', () => {
     const headers = within(table).getAllByRole('columnheader').map((h) => h.textContent);
     expect(headers).toEqual(['Date', 'Net', 'Gross', 'Benchmark']);
     const second = within(table).getAllByRole('row')[2];
-    expect(second).toHaveTextContent('2024-01-03');
+    expect(second).toHaveTextContent('Jan 3, 2024');
     expect(second).toHaveTextContent('110.0');
     expect(second).toHaveTextContent('111.0');
     expect(second).toHaveTextContent('—');
+    // The table takes the chart's place, and the same button brings the chart back.
+    expect(screen.queryByRole('img')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /data table/i }));
+    expect(screen.getByRole('img', { name: 'Simulated value' })).toBeVisible();
   });
 });

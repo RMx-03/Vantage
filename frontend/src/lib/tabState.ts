@@ -12,7 +12,13 @@ export const SESSION_REPORT_MODE = 'report-mode';
 export const WORKBENCH_DRAFT = 'workbench-draft';
 /** The research home's two lists, each named as in the address that shows it at full size. */
 export type HomeList = 'symbols' | 'companies';
-export const LIST_FILTER: Record<HomeList, string> = { symbols: 'symbol-filter', companies: 'company-filter' };
+/** Every list whose filter and place the tab remembers. */
+export type TabList = HomeList | 'experiments';
+export const LIST_FILTER: Record<TabList, string> = {
+  symbols: 'symbol-filter',
+  companies: 'company-filter',
+  experiments: 'experiment-filter',
+};
 export const SYMBOL_SORT = 'symbol-sort';
 
 /** Where a list was left, under the filter and order of `view`. In memory only, since it changes with every scroll. */
@@ -22,9 +28,9 @@ interface ListPlace {
   top: number;
   rows: number;
 }
-const listPlaces: Record<HomeList, ListPlace | null> = { symbols: null, companies: null };
-export const readListPlace = (list: HomeList) => listPlaces[list];
-export const keepListPlace = (list: HomeList, place: ListPlace | null) => {
+const listPlaces: Record<TabList, ListPlace | null> = { symbols: null, companies: null, experiments: null };
+export const readListPlace = (list: TabList) => listPlaces[list];
+export const keepListPlace = (list: TabList, place: ListPlace | null) => {
   listPlaces[list] = place;
 };
 
@@ -35,13 +41,12 @@ export function forgetLastRun(ownerId: string | null): void {
 
 /**
  * Forget the open run, the report mode, the Workbench draft, and the filter, order and place of
- * the home lists. Created runs stay: they only keep the user's own runs from reading as "Historical".
+ * the lists. Created runs stay: they only keep the user's own runs from reading as "Historical".
  */
 export function startFresh(ownerId: string | null): void {
-  keepListPlace('symbols', null);
-  keepListPlace('companies', null);
-  const { symbols, companies } = LIST_FILTER;
-  for (const key of [LAST_RESEARCH_PATH, SESSION_REPORT_MODE, WORKBENCH_DRAFT, SYMBOL_SORT, symbols, companies]) {
+  for (const list of Object.keys(LIST_FILTER) as TabList[]) keepListPlace(list, null);
+  const filters = Object.values(LIST_FILTER);
+  for (const key of [LAST_RESEARCH_PATH, SESSION_REPORT_MODE, WORKBENCH_DRAFT, SYMBOL_SORT, ...filters]) {
     // writeSession removes whatever owner wrote the key, so check it is this owner's first.
     if (readSession(key, ownerId) !== undefined) writeSession(key, ownerId, undefined);
   }

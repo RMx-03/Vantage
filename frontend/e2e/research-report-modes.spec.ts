@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
+import { succeeded } from '../src/test/experimentFixtures';
 import { msReviewRunV3, msftInformationalRunV3 } from '../src/test/fixtures';
 import type { ResearchRun } from '../src/types/research';
 import { msftPriceWindowFixture, priceWindowFixture } from '../src/test/priceBars';
@@ -222,7 +223,9 @@ async function installFinishedRuns(page: Page) {
  * every header-strip headline cell whose content is wider than the cell (values must not touch).
  */
 const measureFit = (page: Page) =>
-  page.evaluate(() => {
+  page.evaluate(async () => {
+    // Until the icon font is here, an icon is as wide as its name.
+    await document.fonts.ready;
     const main = document.querySelector('main')!;
     const headline = [...main.querySelectorAll('dl > div[title]')]
       .filter((c) => c.scrollWidth > c.clientWidth)
@@ -1044,6 +1047,132 @@ for (const [width, height] of [
     expect(await at(), 'Settings').toEqual(home);
   });
 }
+
+test.describe('Workbench', () => {
+  const plan = {
+    end: '2026-12-24',
+    fetch_start: '2021-03-12',
+    sessions: 1255,
+    warmup_sessions: 200,
+    windows: 3,
+    candidates: 12,
+    engine_invocations: 17,
+    warnings: [],
+  };
+  const experiments = Array.from({ length: 25 }, (_, i) => ({
+    id: `e${i}`,
+    status: 'succeeded',
+    research_status: i % 3 ? 'review' : 'insufficient_data',
+    created_at: '2026-12-21T10:00:00Z',
+    question: `Experiment ${i}: how did an equal-weight hold of large companies do, costs included?`,
+    template: 'momentum_top_k',
+    symbols: ['NVDA', 'AVGO', 'AMD', 'MSFT'],
+    start: '2021-12-24',
+    end: null,
+  }));
+
+  async function install(page: Page) {
+    await installFullHome(page);
+    await page.route('**/api/v1/experiments**', (route) =>
+      route.fulfill({ json: route.request().url().endsWith('/plan') ? plan : experiments }),
+    );
+    await page.route('**/api/v1/experiments/e24', (route) => route.fulfill({ json: { ...succeeded, id: 'e24' } }));
+  }
+
+  for (const [width, height] of [
+    [1440, 900],
+    [1280, 800],
+    [390, 844],
+  ]) {
+    test(`${width} × ${height}: the form and the list fit`, async ({ page }, info) => {
+      await page.setViewportSize({ width, height });
+      await install(page);
+      const wide = width > 1000;
+
+      await page.goto('/app/workbench/new');
+      await page.getByLabel(/^Question/).fill('How did a crossover of these names behave?', { timeout: 15_000 });
+      // The text turns into chips as the button is pressed, and the press still counts.
+      await page.getByLabel(/^Symbols/).fill('NVDA AVGO AMD MSFT AAPL TSLA');
+      await page.getByRole('button', { name: 'Last 5 years' }).click();
+      await expect(page.getByRole('button', { name: 'Last 5 years' })).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.getByRole('button', { name: 'Remove TSLA' })).toBeVisible();
+      // The template with the most settings.
+      await page.getByText('Moving-average crossover', { exact: true }).click();
+      await page.getByLabel(/^Candidates/).fill('20 / 100');
+      await page.getByLabel(/^Candidates/).press('Enter');
+      const run = page.getByRole('button', { name: 'Run simulation' });
+      await expect(page.getByRole('region', { name: 'Plan' })).toContainText('1,255');
+      const form = await measureFit(page);
+      expect(form.horizontal, 'nothing scrolls sideways').toEqual([]);
+      if (wide) {
+        expect(form.main, 'the form does not scroll').toBeLessThanOrEqual(0);
+        await expect(run).toBeInViewport({ ratio: 1 });
+      }
+      await info.attach('form', { body: await page.screenshot(), contentType: 'image/png' });
+
+      await page.goto('/app/workbench');
+      const link = (i: number) => page.getByRole('link', { name: `Experiment ${i}:` });
+      await expect(link(0)).toBeVisible({ timeout: 15_000 });
+      const list = await measureFit(page);
+      expect(list.horizontal, 'nothing scrolls sideways').toEqual([]);
+      expect(list.main, 'main does not scroll').toBeLessThanOrEqual(0);
+      await expect(page.getByText('Exploratory: list chosen today, survivorship bias possible')).toBeInViewport({ ratio: 1 });
+      await info.attach('list', { body: await page.screenshot(), contentType: 'image/png' });
+
+      // Its rows scroll under the headings, and Back returns to the row that was opened.
+      await link(24).scrollIntoViewIfNeeded();
+      await expect(page.getByRole('columnheader', { name: 'Question' })).toBeInViewport();
+      await link(24).click();
+      await expect(page).toHaveURL(/\/app\/workbench\/e24$/);
+      await page.goBack();
+      await expect(link(24)).toBeInViewport();
+    });
+
+    test(`${width} × ${height}: a result and a comparison fit`, async ({ page }, info) => {
+      const wide = width >= 1280;
+      await page.setViewportSize({ width, height });
+      await install(page);
+      const question = 'Did a 50/200 crossover cut the drawdown of three large chip names after costs?';
+      for (const id of ['e0', 'e1']) {
+        const spec = { ...succeeded.spec, question, cost_bps: id === 'e0' ? 10 : 20 };
+        await page.route(`**/api/v1/experiments/${id}`, (route) => route.fulfill({ json: { ...succeeded, id, spec } }));
+      }
+
+      await page.goto('/app/workbench/e0');
+      await expect(page.getByRole('heading', { level: 1, name: question })).toBeVisible({ timeout: 15_000 });
+      const chart = page.getByRole('img', { name: /Simulated value/ });
+      for (const tab of ['Costs', 'Walk-forward', 'Trades', 'Versions', 'Metrics']) {
+        await page.getByRole('tab', { name: tab }).click();
+        const result = await measureFit(page);
+        if (wide) {
+          expect(result.horizontal, `${tab}: nothing scrolls sideways`).toEqual([]);
+          expect(result.main, `${tab}: the result does not scroll`).toBeLessThanOrEqual(0);
+        }
+      }
+      expect((await chart.boundingBox())!.height, 'room for the chart').toBeGreaterThan(200);
+      if (wide) {
+        await expect(chart).toBeInViewport({ ratio: 1 });
+        await expect(page.getByText('MSFT is missing 2 sessions.')).toBeInViewport({ ratio: 1 });
+      }
+      await info.attach('result', { body: await page.screenshot(), contentType: 'image/png' });
+
+      // The open tab is part of the address, so a reload keeps it.
+      await page.getByRole('tab', { name: 'Trades' }).click();
+      await page.reload();
+      await expect(page.getByRole('tab', { name: 'Trades' })).toHaveAttribute('aria-selected', 'true', { timeout: 15_000 });
+
+      await page.goto('/app/workbench/compare?ids=e0,e1');
+      await expect(page.getByRole('row', { name: /Cost per side.*differs/i })).toBeVisible({ timeout: 15_000 });
+      const compare = await measureFit(page);
+      expect(compare.page, 'the document never scrolls').toBeLessThanOrEqual(0);
+      if (wide) {
+        expect(compare.horizontal, 'nothing scrolls sideways').toEqual([]);
+        expect(compare.main, 'the comparison does not scroll').toBeLessThanOrEqual(0);
+      }
+      await info.attach('compare', { body: await page.screenshot(), contentType: 'image/png' });
+    });
+  }
+});
 
 test('Back never leaves the app: from its first page, or after a reload, it goes up a page', async ({ page }) => {
   await installFinishedRuns(page);

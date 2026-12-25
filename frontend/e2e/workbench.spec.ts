@@ -104,7 +104,7 @@ test.describe('Research workbench journey (route-mocked, keyboard only, 360 px)'
   );
   test.use({ viewport: { width: 360, height: 800 } });
 
-  test('preview, run, reopen, replay, compare and export', async ({ page }) => {
+  test('plan, run, reopen, replay, compare and export', async ({ page }) => {
     // A long journey: 18–20 s alone, past the 30 s default with parallel workers locally.
     test.slow();
     await mockAuth(page);
@@ -121,11 +121,20 @@ test.describe('Research workbench journey (route-mocked, keyboard only, 360 px)'
     await page.getByLabel(/^Start date/).focus();
     await page.keyboard.type('01022020');
 
+    // Leaving the symbols box turned its text into two chips; the notes lead back to the first one.
     await page.getByLabel(/^Notes/).focus();
     await page.keyboard.press('Tab');
-    await expect(page.getByRole('button', { name: /Preview plan/ })).toBeFocused();
-    await page.keyboard.press('Enter');
-    const preview = page.getByRole('region', { name: 'Plan preview' });
+    await expect(page.getByRole('button', { name: 'Remove AAPL' })).toBeFocused();
+
+    // The arrow keys choose a template, and its settings follow.
+    await page.getByRole('radio', { name: 'Equal-weight hold' }).focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(page.getByLabel(/^Fast average/)).toHaveValue('50');
+    await page.keyboard.press('ArrowUp');
+    await expect(page.getByLabel(/^Fast average/)).toHaveCount(0);
+
+    // The plan needs no button.
+    const preview = page.getByRole('region', { name: 'Plan' });
     await expect(preview).toContainText('1,258');
     await expect(preview).toContainText(SURVIVORSHIP_LABEL);
 

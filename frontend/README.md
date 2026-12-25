@@ -67,7 +67,7 @@ Results use only the backend contract states: `informational`, `review`, `insuff
 | `/app/research/companies` | The same page with the company list at full size |
 | `/app/research/:runId` | A specific run — shareable |
 | `/app/workbench` | Your experiments: open, pick to compare, or start a new one (flag only) |
-| `/app/workbench/new` | Experiment form and plan preview (flag only) |
+| `/app/workbench/new` | Experiment form with a live plan (flag only) |
 | `/app/workbench/:id` | One simulation result, with replay and CSV/JSON export (flag only) |
 | `/app/workbench/compare?ids=` | 2 to 4 results side by side (flag only) |
 | `/app/settings` | redirects to `/app/settings/profile` |
@@ -81,7 +81,7 @@ Every page starts with the path to it (`src/components/nav/Breadcrumb.tsx`), and
 
 ## Research workbench
 
-Behind `VITE_RESEARCH_WORKBENCH_ENABLED`. The form mirrors the backend spec rules in `src/features/workbench/specBuilder.ts`, so each error names its field; the server checks again. Preview calls the plan route only. A running experiment is polled on the research-run schedule (`runPolling.ts`); after about 150 seconds polling stops and the page offers "Check again". Exports are fetched with the access token and saved as a file. The chart is a hand-written SVG (`src/components/ui/LineChart.tsx`) with a data table of the same numbers; a missing value leaves a gap rather than a joined line. Every workbench page shows the survivorship label.
+Behind `VITE_RESEARCH_WORKBENCH_ENABLED`. The form mirrors the backend spec rules in `src/features/workbench/specBuilder.ts`, so each error names its field; the server checks again. The live plan calls the plan route only, without the question or notes. A running experiment is polled on the research-run schedule (`runPolling.ts`); after about 150 seconds polling stops and the page offers "Check again". Exports are fetched with the access token and saved as a file. The chart is a hand-written SVG (`src/components/ui/LineChart.tsx`) with a data table of the same numbers; a missing value leaves a gap rather than a joined line. Every workbench page shows the survivorship label.
 
 ## Design system
 

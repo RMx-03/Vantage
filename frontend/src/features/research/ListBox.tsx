@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Maximize2, Minimize2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { keepListPlace, readListPlace, type HomeList } from '../../lib/tabState';
+import { keepListPlace, readListPlace, type HomeList, type TabList } from '../../lib/tabState';
 
 /** Rows drawn at first, and added each time the end comes near: thousands at once are slow. */
 const PAGE = 100;
@@ -9,7 +9,7 @@ const PAGE = 100;
 /** A home list shares the page with the other one, fills it, or is only its title bar while the other fills it. */
 export type ListSize = 'half' | 'full' | 'bar';
 
-const placeLeft = (list: HomeList, ownerId: string | null, view: string) => {
+const placeLeft = (list: TabList, ownerId: string | null, view: string) => {
   const left = readListPlace(list);
   return left?.ownerId === ownerId && left.view === view ? left : null;
 };
@@ -25,7 +25,7 @@ export function ScrollRows({
   total,
   children,
 }: {
-  list: HomeList;
+  list: TabList;
   ownerId: string | null;
   view: string;
   total: number;
