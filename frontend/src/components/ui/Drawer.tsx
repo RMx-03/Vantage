@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { History, X } from 'lucide-react';
+import { X } from 'lucide-react';
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input, select, textarea, [tabindex]:not([tabindex="-1"])';
@@ -11,13 +11,13 @@ export default function Drawer({
   open,
   onClose,
   title,
-  icon = <History className="w-4 h-4 text-primary" />,
+  note,
   children,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
-  icon?: ReactNode;
+  note?: string;
   children: ReactNode;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -92,33 +92,28 @@ export default function Drawer({
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
             transition={{ type: 'spring', damping: 30, stiffness: 320, mass: 0.8 }}
-            className="fixed inset-y-0 right-0 z-[60] w-full sm:w-[440px] lg:w-[460px] bg-surface-container border-l border-outline-variant flex flex-col focus:outline-none"
+            className="fixed inset-y-0 right-0 z-[60] w-full sm:w-[440px] lg:w-[460px] bg-surface-container-low border-l border-outline-variant flex flex-col focus:outline-none"
           >
-            {/* Header */}
-            <div className="flex items-center justify-between px-6 py-5 border-b border-outline-variant bg-surface-container-high shrink-0">
-              <div className="flex items-center gap-2.5">
-                <div className="p-1.5 bg-surface-container-highest border border-outline-variant text-primary">
-                  {icon}
-                </div>
-                <h2
-                  id={titleId}
-                  className="font-headline text-xs font-semibold uppercase tracking-[0.2em] text-on-surface"
-                >
-                  {title}
-                </h2>
-              </div>
+            {/* The title bar of the lists and panels. */}
+            <div className="flex items-center gap-3 pl-3 pr-1 h-9 shrink-0 border-b border-outline-variant/40">
+              <h2
+                id={titleId}
+                className="font-headline text-[11px] font-bold uppercase tracking-widest text-primary whitespace-nowrap"
+              >
+                {title}
+              </h2>
+              {note && <p className="text-[10px] font-label text-outline truncate">{note}</p>}
               <button
                 type="button"
                 onClick={onClose}
                 aria-label={`Close ${title.toLowerCase()}`}
-                className="p-1.5 text-outline hover:text-on-surface hover:bg-surface-container-highest border border-transparent hover:border-outline-variant transition-colors focus:outline-none focus:ring-1 focus:ring-primary"
+                className="ml-auto flex items-center justify-center size-7 shrink-0 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-primary"
               >
-                <X className="w-4 h-4" />
+                <X aria-hidden="true" className="w-4 h-4" />
               </button>
             </div>
 
-            {/* Content area */}
-            <div className="flex-1 overflow-y-auto px-6 py-5">{children}</div>
+            <div className="flex-1 min-h-0 overflow-y-auto">{children}</div>
           </motion.div>
         </>
       )}

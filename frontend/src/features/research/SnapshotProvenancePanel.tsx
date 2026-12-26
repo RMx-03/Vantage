@@ -45,7 +45,7 @@ export default function SnapshotProvenancePanel({
   return (
     <Panel>
       <div className="mb-4">
-        <PanelHeader icon="snapshot">Snapshot provenance</PanelHeader>
+        <PanelHeader icon="inventory_2">Snapshot provenance</PanelHeader>
       </div>
 
       {!snapshot ? (

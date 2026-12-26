@@ -218,8 +218,8 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
   // The page a run was started from gives way to its progress; any other page stays as it is.
   const starting = mutation.isPending && mutation.context?.startedOn === pathname;
 
-  // New research and Start fresh (in Settings) arrive with an empty search;
-  // Back or Forward to that page keep whatever was typed since.
+  // New research arrives with an empty search; Back or Forward to that page keep whatever was
+  // typed since.
   if (prevLocationKey !== locationKey) {
     setPrevLocationKey(locationKey);
     if (blankRequested && navigationType !== 'POP') setSymbolInput('');
@@ -256,7 +256,7 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
     }
   };
 
-  // New research and Start fresh arrive with focusSearch: focus the blank search once it shows.
+  // New research arrives with focusSearch: focus the blank search once it shows.
   const searchRef = useRef<HTMLInputElement>(null);
   const focusSearch = !runId && blankRequested;
   useEffect(() => {
@@ -394,7 +394,7 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
             </Suspense>
           </ReportLoadBoundary>
         )}
-        <Drawer open={historyPanel.open} onClose={historyPanel.close} title="Research History">
+        <Drawer open={historyPanel.open} onClose={historyPanel.close} title="Research History" note="Every run, newest first">
           <ResearchHistory onClose={historyPanel.close} />
         </Drawer>
       </div>
@@ -526,7 +526,7 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
       <ResearchStatusStrip run={selectedRun} />
 
       {/* Slide-over History Drawer */}
-      <Drawer open={historyPanel.open} onClose={historyPanel.close} title="Research History">
+      <Drawer open={historyPanel.open} onClose={historyPanel.close} title="Research History" note="Every run, newest first">
         <ResearchHistory onClose={historyPanel.close} />
       </Drawer>
     </div>

@@ -21,7 +21,7 @@ const WIDE_ONLY = 'hidden @4xl:table-cell';
 const PAD = 'px-1.5 @4xl:px-3';
 
 /** A value with its quality in words when it is not fresh; a missing one is a dash, never zero. */
-function Cell({ missing, quality, children }: { missing: boolean; quality?: string; children: ReactNode }) {
+export function Cell({ missing, quality, children }: { missing: boolean; quality?: string; children: ReactNode }) {
   if (missing) {
     return (
       <span className="text-outline">

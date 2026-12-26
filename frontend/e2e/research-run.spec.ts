@@ -153,11 +153,8 @@ test.describe('Research Run Browser Journey (first-party auth and API route-mock
     await expect(page.getByText('AI interpretation unavailable', { exact: true })).toBeVisible();
     await expect(page.getByText('20-Session Return')).toBeVisible();
 
-    // 5. The history opened from Settings (by its old address) leads to a run
+    // 5. The run log's old address leads to Settings
     await page.goto('/app/settings/runs');
-    await page.getByRole('button', { name: 'Open research history' }).click();
-    const row = page.getByRole('link', { name: /AAPL/i }).first();
-    await row.click();
-    await expect(page).toHaveURL(/\/app\/research\/[0-9a-f-]+/i);
+    await expect(page).toHaveURL(/\/app\/settings$/);
   });
 });

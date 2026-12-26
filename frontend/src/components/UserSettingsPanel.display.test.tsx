@@ -23,10 +23,6 @@ vi.mock('../api/researchRuns', async (importOriginal) => ({
   getPriceWindow: vi.fn(async () => priceWindowFixture),
 }));
 
-vi.mock('../features/research/ResearchHistory', () => ({
-  default: () => <div>history stub</div>,
-}));
-
 const renderPanel = () =>
   renderWithRouter(
     <QueryClientProvider client={new QueryClient()}>

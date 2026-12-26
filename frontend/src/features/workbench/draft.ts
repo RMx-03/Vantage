@@ -25,5 +25,5 @@ export function readDraft(ownerId: string | null): ExperimentForm {
 export const isEmptyForm = (form: ExperimentForm): boolean =>
   (Object.keys(EMPTY_FORM) as FormField[]).every((k) => form[k] === EMPTY_FORM[k]);
 
-/** Whether forgetting the draft would discard input the Workbench would show. */
+/** Whether the tab holds a draft with input the Workbench would show. */
 export const hasWorkbenchDraft = (ownerId: string | null): boolean => !isEmptyForm(readDraft(ownerId));

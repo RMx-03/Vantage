@@ -1596,7 +1596,7 @@ describe('ResearchWorkspace New research', () => {
     expect(await screen.findByText(blank)).toBeInTheDocument();
   });
 
-  it('focuses the blank search when Start fresh opens it', async () => {
+  it('focuses the blank search when New research opens it', async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={queryClient}>

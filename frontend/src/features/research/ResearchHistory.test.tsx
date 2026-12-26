@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -167,6 +167,56 @@ describe('ResearchHistory', () => {
     expect(await screen.findByText(/no previous research runs/i)).toBeVisible();
   });
 
+  it('groups runs under the day they ran, with their time, as-of date, close and status', async () => {
+    // Built from local parts, so the day and time hold in any time zone.
+    const ran = (...at: [number, number, number, number, number]) => new Date(...at).toISOString();
+    const run = (run_id: string, symbol: string, created_at: string, over: Partial<ResearchRun> = {}): ResearchRun => ({
+      ...informationalRun,
+      run_id,
+      symbol,
+      created_at,
+      as_of: '2026-12-23T21:00:00Z',
+      last_close: 460.21,
+      ...over,
+    });
+    vi.mocked(api.listResearchRuns).mockResolvedValue({
+      items: [
+        run('r1', 'MSFT', ran(2026, 11, 24, 14, 31)),
+        run('r2', 'MSFT', ran(2026, 11, 24, 9, 3), { research_status: 'insufficient_data' }),
+        run('r3', 'TSLA', ran(2026, 11, 19, 0, 5), {
+          as_of: null,
+          last_close: null,
+          research_status: null,
+          workflow_status: 'failed',
+        }),
+        run('r4', 'TJX', ran(2026, 11, 19, 0, 1), {
+          data_quality: { ...informationalRun.data_quality!, prices: 'stale' },
+        }),
+      ],
+      next_cursor: null,
+    });
+    renderAsOwner(<ResearchHistory />);
+
+    const table = await screen.findByRole('table');
+    const text = within(table)
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => [...row.children].map((c) => c.textContent).join('|'));
+    expect(text).toEqual([
+      'Dec 24, 2026',
+      'MSFT|14:31|Dec 23|$460.21|informational',
+      'MSFT|09:03|Dec 23|$460.21|insufficient data',
+      'Dec 19, 2026',
+      'TSLA|00:05|—Unavailable|—Unavailable|failed',
+      expect.stringMatching(/^TJX\|00:01\|Dec 23\|.*stale.*\$460\.21\|informational$/),
+    ]);
+    // Two runs of one symbol for one session are told apart by name too.
+    expect(within(table).getAllByRole('link', { name: /^MSFT - Dec 23, 2026/ }).map((a) => a.getAttribute('aria-label'))).toEqual([
+      'MSFT - Dec 23, 2026, ran Dec 24, 2026 14:31',
+      'MSFT - Dec 23, 2026, ran Dec 24, 2026 09:03',
+    ]);
+  });
+
   it('supports pagination with load more', async () => {
     vi.mocked(api.listResearchRuns)
       .mockResolvedValueOnce({
@@ -307,14 +357,14 @@ describe('ResearchHistory', () => {
     expect(link).toHaveAttribute('href', `/app/research/${informationalRun.run_id}`);
   });
 
-  it('works with no props, so the settings run log is never inert', async () => {
+  it('works with no props, outside a panel', async () => {
     vi.mocked(api.listResearchRuns).mockResolvedValue({
       items: [informationalRun],
       next_cursor: null,
     });
 
     renderAsOwner(<ResearchHistory />, 'user-a', undefined, {
-      route: '/app/settings/runs',
+      route: '/app/research',
     });
 
     expect(

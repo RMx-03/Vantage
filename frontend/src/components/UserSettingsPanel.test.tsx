@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -12,10 +12,6 @@ vi.mock('../context/AuthContext', () => ({
     user: { id: 'user-1', email: 'operator@example.com', email_verified: verified },
     signOut,
   }),
-}));
-
-vi.mock('../features/research/ResearchHistory', () => ({
-  default: () => <div>history stub</div>,
 }));
 
 const renderPanel = () =>
@@ -32,7 +28,7 @@ beforeEach(() => {
 });
 
 describe('UserSettingsPanel', () => {
-  it('shows the account and its work on one page, without tabs', () => {
+  it('shows the account on one page, without tabs or actions that belong to other pages', () => {
     renderPanel();
     expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
     const account = screen.getByRole('region', { name: 'Account' });
@@ -40,7 +36,8 @@ describe('UserSettingsPanel', () => {
     expect(account).toHaveTextContent('Email verified');
     expect(account).toHaveTextContent('user-1');
     expect(screen.getByRole('button', { name: 'Copy account ID' })).toBeVisible();
-    expect(screen.getByRole('region', { name: 'Your work' })).toBeVisible();
+    expect(screen.queryByRole('region', { name: 'Your work' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /history|start fresh/i })).toBeNull();
     expect(screen.queryAllByRole('link')).toEqual([]);
   });
 
@@ -56,12 +53,6 @@ describe('UserSettingsPanel', () => {
     expect(signOut).toHaveBeenCalledTimes(1);
   });
 
-  it('offers Start fresh and says what it keeps', () => {
-    renderPanel();
-    expect(screen.getByRole('button', { name: 'Start fresh' })).toBeVisible();
-    expect(screen.getByText(/Your research history is kept/)).toBeVisible();
-  });
-
   it('opens the password fields only when asked', async () => {
     renderPanel();
     expect(screen.queryByLabelText('Current password')).toBeNull();
@@ -73,15 +64,5 @@ describe('UserSettingsPanel', () => {
     // Nothing typed is kept.
     await userEvent.click(screen.getByRole('button', { name: 'Change your password' }));
     expect(screen.getByLabelText('Current password')).toHaveValue('');
-  });
-
-  it('opens the research history over the page, and closing it stays on Settings', async () => {
-    renderPanel();
-    expect(screen.queryByText('history stub')).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Open research history' }));
-    expect(screen.getByRole('dialog', { name: 'Research History' })).toHaveTextContent('history stub');
-    await userEvent.click(screen.getByRole('button', { name: /close/i }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(screen.getByRole('region', { name: 'Account' })).toBeVisible();
   });
 });
