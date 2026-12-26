@@ -84,9 +84,42 @@ describe('ReasonsList', () => {
     expect(within(card).getByText(/Threshold:/)).toHaveTextContent('Threshold: 0');
   });
 
-  it('says so when there are no reasons', () => {
-    renderList(msFailed);
-    expect(screen.getByText('No explicit policy reasons recorded for this run.')).toBeInTheDocument();
+  const rows = () =>
+    within(screen.getByRole('list', { name: 'Checks' }))
+      .getAllByRole('listitem')
+      .map((li) => li.textContent);
+
+  it('shows every check of a run with nothing flagged, and when each would be', () => {
+    const clean = { ...msftInformationalRunV3, reasons: [] };
+    renderList(clean);
+    expect(screen.getByText('0 of 5 checks flagged')).toBeInTheDocument();
+    expect(rows()).toEqual([
+      'Price dataFlagged if missing, invalid or out of dateclear21 sessions, up to Nov 27, 2026',
+      'VolatilityFlagged at 40% or moreclear38.57%',
+      'Price sourcesFlagged above a 1% differencenot checkedSecond price source not set up',
+      "News toneFlagged if the AI's score was below 0clearNeutral (0.00)",
+      'Other dataFlagged if news is incomplete or filings fail to loadclearNews, filings, fundamentals and macro loaded',
+    ]);
+  });
+
+  it('lets the reason card speak for a flagged check, and lists the others under it', () => {
+    renderList(msReviewRunV3);
+    expect(screen.getByText('2 of 5 checks flagged')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /ELEVATED_VOLATILITY/ })).toBeInTheDocument();
+    expect(rows().map((r) => r?.split('Flagged')[0])).toEqual(['Price data', 'Price sources', 'Other data']);
+  });
+
+  it('shows a flagged check that has no reason card', () => {
+    const [prices, ...rest] = msftInformationalRunV3.checks!;
+    renderList({ ...msftInformationalRunV3, reasons: [], checks: [{ ...prices, state: 'flagged' }, ...rest] });
+    expect(screen.getByText('1 of 5 checks flagged')).toBeInTheDocument();
+    expect(rows()[0]).toMatch(/^Price data.*flagged21 sessions/);
+  });
+
+  it('says so when a server without checks sends no reasons', () => {
+    renderList({ ...msftInformationalRunV3, reasons: [], checks: undefined });
+    expect(screen.getByText('Nothing was flagged in this run.')).toBeInTheDocument();
+    expect(screen.queryByText(/checks flagged/)).not.toBeInTheDocument();
   });
 
   it.each([

@@ -7,6 +7,7 @@ import ReportPanel from '../ReportPanel';
 import ReportTabs from '../ReportTabs';
 import SourcesList from '../SourcesList';
 import { useWideViewport } from '../useFitsViewport';
+import { whyTitle } from '../whyTitle';
 import type { LayoutProps } from './types';
 
 /**
@@ -21,7 +22,7 @@ export default function WorkstationLayout({ run, previous, selection: s }: Layou
       {/* The mockup's 3:2 split, with a floor so a 700 px screen still draws a readable chart; reasons scroll. */}
       <div className="col-span-5 min-h-0 grid grid-rows-[minmax(248px,3fr)_minmax(0,2fr)] gap-3">
         <PriceWindowPanel run={run} selectedEvidence={sel.evidence} onSelectEvidence={s.selectEvidence} fit />
-        <ReportPanel title="Why this result?" icon="help" aux={run.versions.policy} fit>
+        <ReportPanel title={whyTitle(run)} icon="help" aux={run.versions.policy} fit>
           <ReasonsList
             run={run}
             selectedReason={sel.reason}

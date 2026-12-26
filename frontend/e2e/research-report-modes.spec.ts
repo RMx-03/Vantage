@@ -103,7 +103,7 @@ test.describe('Research report, mode D (report-modes flag on, route-mocked)', ()
 
     // Inspect: the stacked panels under the header strip.
     await expect(page.getByRole('heading', { level: 1, name: 'MS', exact: true })).toBeVisible();
-    for (const name of ['Why this result?', 'Metrics', 'AI interpretation', 'Sources']) {
+    for (const name of ['Why “Review”?', 'Metrics', 'AI interpretation', 'Sources']) {
       await expect(page.getByRole('heading', { level: 2, name })).toBeVisible();
     }
 
@@ -140,7 +140,7 @@ test.describe('Research report, mode D (report-modes flag on, route-mocked)', ()
     expect(scroll.main).toBeGreaterThan(0);
 
     // A reason marks its metric row; severity colour wins over the outline colour in a real browser.
-    const why = page.getByRole('region', { name: 'Why this result?' });
+    const why = page.getByRole('region', { name: 'Why “Review”?' });
     const reasonButton = why.getByRole('button', { name: /ELEVATED_VOLATILITY/ });
     const row = metrics.getByRole('button', { name: /20-session annualized volatility/ });
     await expect(row).toHaveAttribute('aria-pressed', 'false');
@@ -177,7 +177,7 @@ test.describe('Research report, mode D (report-modes flag on, route-mocked)', ()
     await expect(page.getByText(/Original as of/)).toBeVisible();
     // No stored window: the chart says so, and every other panel is still there.
     await expect(page.getByRole('region', { name: 'Price' }).getByText('No price data was saved for this run.')).toBeVisible();
-    for (const name of ['Why this result?', 'Metrics', 'AI interpretation', 'Sources']) {
+    for (const name of ['Why “Informational”?', 'Metrics', 'AI interpretation', 'Sources']) {
       await expect(page.getByRole('heading', { level: 2, name })).toBeVisible();
     }
     expect(await uiCopy(page, msftInformationalRunV3)).not.toMatch(
@@ -308,14 +308,14 @@ test.describe('Research report, mode A (fits one screen)', () => {
         await expect(page.getByRole('heading', { level: 1, name: run.symbol, exact: true })).toBeVisible({
           timeout: 15_000,
         });
-        await expect(page.getByRole('region', { name: 'Why this result?' })).toBeVisible();
+        await expect(page.getByRole('region', { name: /^Why “/ })).toBeVisible();
         await expect(page.getByRole('region', { name: 'Metrics' })).toBeVisible();
         const chart = page.getByRole('region', { name: 'Price · 21 sessions' });
         await expect(chart.locator(`path[data-series="${run.symbol}"]`)).toBeVisible();
         await page.evaluate(() => document.fonts.ready);
         const panels = await page.evaluate(() =>
-          ['Price · 21 sessions', 'Why this result?'].map((name) => {
-            const h2 = [...document.querySelectorAll('h2')].find((h) => h.textContent === name)!;
+          ['Price · 21 sessions', 'Why “'].map((name) => {
+            const h2 = [...document.querySelectorAll('h2')].find((h) => h.textContent!.startsWith(name))!;
             return `${name} ${Math.round(h2.closest('section')!.getBoundingClientRect().height)}px`;
           }),
         );
@@ -361,7 +361,7 @@ test.describe('Research report, mode A (fits one screen)', () => {
 });
 
 const MODES = {
-  B: { name: 'Quadrants', tabs: ['Why this result?', 'AI'] },
+  B: { name: 'Quadrants', tabs: [/^Why “/, 'AI'] },
   C: { name: 'Snapshot sheet', tabs: ['Why', 'AI', 'Sources'] },
 } as const;
 
@@ -482,7 +482,7 @@ test.describe('Research report, header mode buttons', () => {
 
     // Select a reason in A; its metric row stays marked in every mode.
     await page
-      .getByRole('region', { name: 'Why this result?' })
+      .getByRole('region', { name: 'Why “Review”?' })
       .getByRole('button', { name: /ELEVATED_VOLATILITY/ })
       .click();
     const flagged = page.getByRole('button', { name: /20-session annualized volatility/ });
@@ -576,7 +576,7 @@ test.describe('Settings › Display (report-modes flag on)', () => {
     // The saved default mode: the report opens stacked although the screen fits A.
     await page.goto(`/app/research/${msReviewRunV3.run_id}`);
     await expect(page.getByRole('heading', { level: 1, name: 'MS', exact: true })).toBeVisible({ timeout: 15_000 });
-    for (const name of ['Why this result?', 'Metrics', 'AI interpretation', 'Sources']) {
+    for (const name of ['Why “Review”?', 'Metrics', 'AI interpretation', 'Sources']) {
       await expect(page.getByRole('heading', { level: 2, name })).toBeVisible();
     }
     await expect(page.getByRole('tablist')).toHaveCount(0);

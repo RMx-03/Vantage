@@ -836,7 +836,7 @@ describe('ResearchWorkspace report modes flag', () => {
   it('renders the workspace bar and the stacked report for an open run while the flag is on', async () => {
     vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
     openRun();
-    expect(await screen.findByRole('region', { name: 'Why this result?' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Why “Review”?' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Metrics' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Receipt/ })).toBeInTheDocument();
     expect(screen.getByLabelText('Ticker or company')).toBeInTheDocument();

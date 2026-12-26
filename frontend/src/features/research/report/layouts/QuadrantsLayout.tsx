@@ -7,6 +7,7 @@ import ReportPanel from '../ReportPanel';
 import ReportTabs from '../ReportTabs';
 import SourcesList from '../SourcesList';
 import { resolveTab } from '../useReportSelection';
+import { whyTitle } from '../whyTitle';
 import type { LayoutProps } from './types';
 
 const TABS = ['why', 'ai'];
@@ -51,7 +52,7 @@ export default function QuadrantsLayout({ run, previous, selection: s }: LayoutP
           tabs={[
             {
               id: 'why',
-              label: 'Why this result?',
+              label: whyTitle(run),
               icon: 'help',
               content: (
                 <ReasonsList

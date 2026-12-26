@@ -81,7 +81,7 @@ describe('ResearchReport (mode D, stacked)', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'MS' })).toBeInTheDocument();
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
       'Price',
-      'Why this result?',
+      'Why “Review”?',
       'Metrics',
       'AI interpretation',
       'Sources',
@@ -152,7 +152,7 @@ describe('ResearchReport (mode D, stacked)', () => {
     const row = within(metrics).getByRole('button', { name: /20-session annualized volatility/ });
     expect(row).toHaveAttribute('aria-pressed', 'false');
 
-    const why = screen.getByRole('region', { name: 'Why this result?' });
+    const why = screen.getByRole('region', { name: 'Why “Review”?' });
     await userEvent.click(within(why).getByRole('button', { name: /ELEVATED_VOLATILITY/ }));
     expect(row).toHaveAttribute('aria-pressed', 'true');
   });
@@ -170,7 +170,7 @@ describe('ResearchReport (mode D, stacked)', () => {
 
   it('filters the Sources panel to a reason’s linked sources', async () => {
     renderReport(msReviewRunV3);
-    const why = screen.getByRole('region', { name: 'Why this result?' });
+    const why = screen.getByRole('region', { name: 'Why “Review”?' });
     await userEvent.click(within(why).getByRole('button', { name: /linked sources/ }));
     expect(
       within(screen.getByRole('region', { name: 'Sources' })).getByText(/Showing evidence for NEGATIVE_NEWS_SENTIMENT/),
@@ -195,7 +195,7 @@ describe('ResearchReport (mode D, stacked)', () => {
     window.HTMLElement.prototype.scrollIntoView = scroll;
     try {
       renderReport(msReviewRunV3);
-      const why = screen.getByRole('region', { name: 'Why this result?' });
+      const why = screen.getByRole('region', { name: 'Why “Review”?' });
       await userEvent.click(within(why).getByRole('button', { name: /linked sources?$/ }));
       const sources = screen.getByRole('region', { name: 'Sources' });
       expect(scroll).toHaveBeenCalledWith({ block: 'start' });
@@ -229,7 +229,7 @@ describe('ResearchReport (mode D, stacked)', () => {
     renderReport(msReviewRunV3);
     const chart = screen.getByRole('region', { name: /^Price/ });
     expect(await within(chart).findByText('No price data was saved for this run.')).toBeInTheDocument();
-    for (const name of ['Why this result?', 'Metrics', 'AI interpretation', 'Sources']) {
+    for (const name of ['Why “Review”?', 'Metrics', 'AI interpretation', 'Sources']) {
       expect(screen.getByRole('region', { name })).toBeInTheDocument();
     }
     expect(within(screen.getByRole('region', { name: 'Metrics' })).getByText('20-session return')).toBeInTheDocument();
@@ -247,13 +247,13 @@ describe('ResearchReport mode selection', () => {
     localStorage.clear();
   });
 
-  const stackedHeadings = ['Price', 'Why this result?', 'Metrics', 'AI interpretation', 'Sources'];
+  const stackedHeadings = ['Price', 'Why “Review”?', 'Metrics', 'AI interpretation', 'Sources'];
   // The chart's title gains its session count once the window loads; compare the panel names.
   const h2s = () => screen.queryAllByRole('heading', { level: 2 }).map((h) => h.textContent?.replace(/ · .*/, ''));
 
   const expectWorkstation = () => {
     // Chart, reasons and metrics are panels; interpretation and sources share one tab set.
-    expect(h2s()).toEqual(['Price', 'Why this result?', 'Metrics']);
+    expect(h2s()).toEqual(['Price', 'Why “Review”?', 'Metrics']);
     const tabs = within(screen.getByRole('tablist', { name: 'Interpretation and sources' }));
     expect(tabs.getAllByRole('tab')).toEqual([
       tabs.getByRole('tab', { name: 'AI' }),
@@ -293,7 +293,7 @@ describe('ResearchReport mode selection', () => {
     expect(within(chart).getByRole('heading', { name: 'Price · 21 sessions' })).toBeInTheDocument();
     // At least the panel's height, so a chart at its floor scrolls the panel rather than overflowing its padding.
     expect(within(chart).getByTestId('price-window-body')).toHaveClass('min-h-full');
-    const why = screen.getByRole('region', { name: 'Why this result?' });
+    const why = screen.getByRole('region', { name: 'Why “Review”?' });
     expect(chart.parentElement).toBe(why.parentElement);
     expect(chart.compareDocumentPosition(why) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
@@ -351,7 +351,7 @@ describe('ResearchReport mode selection', () => {
       });
 
     await userEvent.click(
-      within(screen.getByRole('region', { name: 'Why this result?' })).getByRole('button', {
+      within(screen.getByRole('region', { name: 'Why “Review”?' })).getByRole('button', {
         name: /ELEVATED_VOLATILITY/,
       }),
     );
@@ -421,7 +421,7 @@ describe('ResearchReport mode B (Quadrants)', () => {
     mockViewport(1440, 900);
     renderReport(msReviewRunV3, { mode: 'B', history: [msReviewRunV3, earlierMs] });
     expect(within(tablist()).getAllByRole('tab')).toEqual([
-      within(tablist()).getByRole('tab', { name: 'Why this result?' }),
+      within(tablist()).getByRole('tab', { name: 'Why “Review”?' }),
       within(tablist()).getByRole('tab', { name: 'AI' }),
     ]);
 
@@ -452,7 +452,7 @@ describe('ResearchReport mode B (Quadrants)', () => {
   it('marks selected evidence in the Sources quadrant and keeps the AI tab open', async () => {
     mockViewport(1440, 900);
     renderReport(msReviewRunV3, { mode: 'B' });
-    expect(within(tablist()).getByRole('tab', { name: 'Why this result?' })).toHaveAttribute('aria-selected', 'true');
+    expect(within(tablist()).getByRole('tab', { name: 'Why “Review”?' })).toHaveAttribute('aria-selected', 'true');
 
     await userEvent.click(within(tablist()).getByRole('tab', { name: 'AI' }));
     const cited = msReviewRunV3.interpretation!.evidence_ids[0];
@@ -476,11 +476,11 @@ describe('ResearchReport mode B (Quadrants)', () => {
       'aria-current',
       'true',
     );
-    expect(within(tablist()).getByRole('tab', { name: 'Why this result?' })).toHaveAttribute('aria-selected', 'true');
+    expect(within(tablist()).getByRole('tab', { name: 'Why “Review”?' })).toHaveAttribute('aria-selected', 'true');
 
     await userEvent.click(within(screen.getByRole('tabpanel')).getByRole('button', { name: /linked sources/ }));
     expect(within(sourcesQuadrant()).getByText(/Showing evidence for NEGATIVE_NEWS_SENTIMENT/)).toBeInTheDocument();
-    expect(within(tablist()).getByRole('tab', { name: 'Why this result?' })).toHaveAttribute('aria-selected', 'true');
+    expect(within(tablist()).getByRole('tab', { name: 'Why “Review”?' })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('marks a selected reason’s rows in the split tables', async () => {
@@ -587,7 +587,7 @@ describe('ResearchReport mode buttons', () => {
     };
 
     await userEvent.click(
-      within(screen.getByRole('region', { name: 'Why this result?' })).getByRole('button', {
+      within(screen.getByRole('region', { name: 'Why “Review”?' })).getByRole('button', {
         name: /ELEVATED_VOLATILITY/,
       }),
     );
@@ -598,7 +598,7 @@ describe('ResearchReport mode buttons', () => {
 
     await to('Quadrants');
     // B has no Sources tab: it shows its first tab, and its Sources quadrant keeps the state.
-    expectKept('Why this result?');
+    expectKept('Why “Review”?');
     await to('Snapshot sheet');
     expectKept(sources);
     await to('Stacked');
