@@ -99,7 +99,20 @@ def test_all_roles_from_the_fixture_provider(make_user) -> None:
 
     assert run.workflow_status == WorkflowStatus.SUCCEEDED
     assert run.versions.metrics == "eod-metrics-v5"
-    assert run.versions.policy == "research-policy-v3"
+    assert run.versions.policy == "research-policy-v4"
+    assert [c.key for c in run.checks] == [
+        "prices",
+        "volatility",
+        "price_sources",
+        "news_tone",
+        "other_data",
+    ]
+    assert run.checks[0].finding.startswith("21 sessions, up to ")
+    flagged = any(c.state == "flagged" for c in run.checks)
+    assert flagged == (run.research_status != ResearchStatus.INFORMATIONAL)
+    # Told from what was stored, so reading the run again tells the same.
+    stored = repo.get_owned(user_id=user_id, public_id=run.run_id)
+    assert stored is not None and stored.checks == run.checks
     assert run.versions.response_schema == "research-run-response-v3"
     assert run.versions.workflow == "eod-research-v1"
     assert run.snapshot is not None

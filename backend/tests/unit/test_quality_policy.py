@@ -14,12 +14,14 @@ from app.domain.research import (
     NewsItem,
     NewsSnapshot,
     OverallQuality,
+    PolicyCheck,
     PriceCrossCheckSnapshot,
     Reason,
     ResearchMetric,
     ResearchStatus,
     RoleQuality,
 )
+from app.services.checks import checks_behind_status
 from app.services.policy import (
     REASON_ORDER,
     PolicyResult,
@@ -387,7 +389,23 @@ def test_negative_sentiment_triggers_review(
     )
     result = apply_policy(valid_market, healthy_news, negative_model, metrics=[])
     assert result.research_status == ResearchStatus.REVIEW
-    assert "NEGATIVE_NEWS_SENTIMENT" in [r.code for r in result.reasons]
+    [reason] = [r for r in result.reasons if r.code == "NEGATIVE_NEWS_SENTIMENT"]
+    assert reason.threshold is None  # the label decides, not a limit on the score
+
+
+@pytest.mark.parametrize("score", [-0.05, -0.1, -0.15, 0.0, 0.1])
+def test_mixed_news_is_not_negative_whatever_its_score(
+    valid_market: MarketSnapshot, healthy_news: NewsSnapshot, score: float
+) -> None:
+    mixed = AIInterpretation(
+        sentiment_label="mixed",
+        sentiment_score=score,
+        summary="Headlines point both ways.",
+        evidence_ids=["news-1"],
+    )
+    result = apply_policy(valid_market, healthy_news, mixed, metrics=[])
+    assert result.research_status == ResearchStatus.INFORMATIONAL
+    assert result.reasons and all(r.severity == "info" for r in result.reasons)
 
 
 def test_reason_ordering_places_blocking_before_warning_and_follows_registry_index() -> (
@@ -533,7 +551,7 @@ def test_every_role_not_configured_gives_four_info_reasons(
     not_configured = [r for r in result.reasons if r.code == "PROVIDER_NOT_CONFIGURED"]
     assert len(not_configured) == 4
     assert all(r.severity == "info" and r.metric_keys for r in not_configured)
-    assert all(r.policy_version == "research-policy-v3" for r in result.reasons)
+    assert all(r.policy_version == "research-policy-v4" for r in result.reasons)
     assert result.data_quality.filings == RoleQuality.NOT_CONFIGURED
     assert result.data_quality.crosscheck == RoleQuality.NOT_CONFIGURED
     assert result.data_quality.overall == OverallQuality.SUFFICIENT
@@ -985,3 +1003,171 @@ def test_complete_macro_and_fundamentals_add_no_partial_reasons(
     codes = [r.code for r in result.reasons]
     assert "MACRO_DATA_PARTIAL" not in codes
     assert "FUNDAMENTALS_PARTIAL" not in codes
+
+
+# ---- the checks shown behind a status ----
+
+
+def _metric(key: str, value: float | None) -> ResearchMetric:
+    return _deviation(0.0).model_copy(update={"key": key, "value": value})
+
+
+def _checks(
+    result: PolicyResult, policy_version: str = "research-policy-v4"
+) -> dict[str, PolicyCheck]:
+    checks = checks_behind_status(
+        reasons=result.reasons,
+        metrics=result.metrics,
+        quality=result.data_quality,
+        interpretation=result.interpretation,
+        as_of=_NOW,
+        policy_version=policy_version,
+    )
+    return {check.key: check for check in checks}
+
+
+_FULL = [
+    _metric("price_observation_count", 21),
+    _metric("annualized_volatility_20", 0.3007),
+    _metric("price_crosscheck_max_deviation", 0.00004),
+]
+
+
+def test_a_clean_run_says_what_was_checked_and_when_each_is_flagged(
+    valid_market: MarketSnapshot,
+    healthy_news: NewsSnapshot,
+    healthy_model: AIInterpretation,
+) -> None:
+    checks = _checks(
+        _run(valid_market, healthy_news, healthy_model, _configured(), _FULL)
+    )
+    assert [(c.label, c.state, c.finding) for c in checks.values()] == [
+        ("Price data", "clear", "21 sessions, up to Sep 11, 2026"),
+        ("Volatility", "clear", "30.07%"),
+        ("Price sources", "clear", "Largest difference 0.00%"),
+        ("News tone", "clear", "Positive (0.45)"),
+        ("Other data", "clear", "News, filings, fundamentals and macro loaded"),
+    ]
+    assert checks["volatility"].rule == "Flagged at 40% or more"
+    assert (checks["volatility"].value, checks["volatility"].threshold) == (0.3007, 0.4)
+    assert checks["price_sources"].rule == "Flagged above a 1% difference"
+    assert checks["news_tone"].rule == "Flagged if the AI reads it as negative"
+    assert not any(c.reason_codes for c in checks.values())
+
+
+def test_a_flagged_check_names_its_reasons(
+    valid_market: MarketSnapshot, healthy_news: NewsSnapshot
+) -> None:
+    result = _run(
+        valid_market,
+        healthy_news,
+        model_failure(),
+        _configured(fundamentals=_funds(error_code="FUNDAMENTALS_UNAVAILABLE")),
+        [_metric("annualized_volatility_20", 0.4), _deviation(0.012)],
+    )
+    checks = _checks(result)
+    assert {k: (c.state, c.reason_codes) for k, c in checks.items()} == {
+        "prices": ("clear", []),
+        "volatility": ("flagged", ["ELEVATED_VOLATILITY"]),
+        "price_sources": ("flagged", ["PRICE_SOURCES_DISAGREE"]),
+        "news_tone": ("flagged", ["MODEL_OUTPUT_INVALID"]),
+        # An expected gap is told, but does not change the status.
+        "other_data": ("clear", ["FUNDAMENTALS_UNAVAILABLE"]),
+    }
+
+
+def test_what_was_not_looked_at_is_not_called_clear(
+    valid_market: MarketSnapshot, healthy_news: NewsSnapshot
+) -> None:
+    not_run = model_failure().model_copy(update={"abstention_reason": "MODEL_NOT_RUN"})
+    checks = _checks(_run(valid_market, healthy_news, not_run, RunInputs()))
+    assert {k: c.state for k, c in checks.items()} == {
+        "prices": "clear",
+        "volatility": "not_checked",
+        "price_sources": "not_checked",
+        "news_tone": "not_checked",
+        "other_data": "clear",
+    }
+    # Nothing stored, nothing claimed: never the usual count.
+    assert checks["prices"].finding.startswith("Session count unavailable")
+    assert checks["volatility"].finding == "Unavailable"
+    assert checks["price_sources"].finding == "Second price source not set up"
+    assert checks["news_tone"].finding == "The AI did not run"
+    assert checks["other_data"].finding == (
+        "News loaded; filings not set up, fundamentals not set up, macro not set up"
+    )
+
+
+def test_an_older_run_is_described_by_the_rules_it_was_made_under(
+    valid_market: MarketSnapshot,
+    healthy_news: NewsSnapshot,
+    healthy_model: AIInterpretation,
+) -> None:
+    result = _run(valid_market, healthy_news, healthy_model, _configured(), _FULL)
+    # As a v1 run is stored: no optional roles, and a score that was flagged below zero.
+    before_roles = result.model_copy(
+        update={
+            "data_quality": result.data_quality.model_copy(
+                update=dict.fromkeys(
+                    ("filings", "fundamentals", "macro", "crosscheck"), None
+                )
+            ),
+            "interpretation": healthy_model.model_copy(
+                update={"sentiment_label": "mixed", "sentiment_score": -0.1}
+            ),
+            "reasons": [
+                Reason(
+                    code="NEGATIVE_NEWS_SENTIMENT",
+                    label="Negative News Sentiment",
+                    severity="warning",
+                    description="d",
+                )
+            ],
+        }
+    )
+    checks = _checks(before_roles, "research-policy-v1")
+    assert "price_sources" not in checks
+    assert checks["other_data"].finding == "News loaded"
+    # The stored verdict stands, under the rule of its time.
+    assert checks["news_tone"].state == "flagged"
+    assert checks["news_tone"].rule == "Flagged if the AI's score was below 0"
+
+
+@pytest.mark.parametrize("market_case", ["fresh", "partial", "stale", "failed"])
+@pytest.mark.parametrize("news_case", ["fresh", "partial", "stale", "missing"])
+@pytest.mark.parametrize("model_case", ["healthy", "warned", "negative", "invalid"])
+@pytest.mark.parametrize("filings_ok", [True, False])
+@pytest.mark.parametrize("volatility", [0.2, 0.4])
+def test_a_run_is_informational_exactly_when_no_check_is_flagged(
+    valid_market: MarketSnapshot,
+    healthy_news: NewsSnapshot,
+    missing_news: NewsSnapshot,
+    healthy_model: AIInterpretation,
+    market_case: str,
+    news_case: str,
+    model_case: str,
+    filings_ok: bool,
+    volatility: float,
+) -> None:
+    market = valid_market.model_copy(update={"quality": ComponentQuality(market_case)})
+    news = (
+        missing_news
+        if news_case == "missing"
+        else healthy_news.model_copy(update={"quality": ComponentQuality(news_case)})
+    )
+    model = {
+        "healthy": healthy_model,
+        "warned": healthy_model.model_copy(update={"warnings": ["Thin coverage."]}),
+        "negative": healthy_model.model_copy(update={"sentiment_label": "negative"}),
+        "invalid": model_failure(),
+    }[model_case]
+    inputs = (
+        _configured()
+        if filings_ok
+        else _configured(filings=None, failed={"filings": "SEC_DOWN"})
+    )
+    result = _run(
+        market, news, model, inputs, [_metric("annualized_volatility_20", volatility)]
+    )
+    flagged = [c for c in _checks(result).values() if c.state == "flagged"]
+    assert (result.research_status == ResearchStatus.INFORMATIONAL) == (not flagged)

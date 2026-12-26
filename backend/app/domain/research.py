@@ -122,6 +122,20 @@ class Reason(StrictModel):
     threshold: float | None = None
 
 
+class PolicyCheck(StrictModel):
+    """One check behind a run's research status, as that run recorded it."""
+
+    key: Literal["prices", "volatility", "price_sources", "news_tone", "other_data"]
+    label: str
+    state: Literal["clear", "flagged", "not_checked"]
+    finding: str
+    rule: str
+    # The run's reasons about this check; an info reason leaves it clear.
+    reason_codes: list[str]
+    value: float | None = None
+    threshold: float | None = None
+
+
 class AIInterpretation(StrictModel):
     sentiment_label: Literal["positive", "mixed", "neutral", "negative", "unavailable"]
     sentiment_score: float | None = Field(
@@ -442,6 +456,8 @@ class ResearchRun(StrictModel):
     error_message_safe: str | None = None
     # The run's last stored adjusted close, as its price chart shows; succeeded runs only.
     last_close: float | None = None
+    # What the research status rests on; succeeded runs only.
+    checks: list[PolicyCheck] = Field(default_factory=list)
 
     @property
     def public_id(self) -> UUID:
