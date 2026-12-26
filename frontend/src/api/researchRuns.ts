@@ -94,9 +94,12 @@ export const createResearchRun = (symbol: string): Promise<ResearchRun> =>
 export const getResearchRun = (id: string): Promise<ResearchRun> =>
   request<ResearchRun>(`/research-runs/${id}`);
 
-export const listResearchRuns = (before?: string): Promise<ResearchRunPage> =>
+/** One page of history, newest first; with `symbol`, only the runs whose symbol starts with it. */
+export const listResearchRuns = (before?: string, symbol?: string): Promise<ResearchRunPage> =>
   request<ResearchRunPage>(
-    `/research-runs?limit=20${before ? `&before=${encodeURIComponent(before)}` : ''}`
+    `/research-runs?limit=20${before ? `&before=${encodeURIComponent(before)}` : ''}${
+      symbol ? `&symbol=${encodeURIComponent(symbol)}` : ''
+    }`
   );
 
 /** Every symbol the user has researched, the most recently run first. */

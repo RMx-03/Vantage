@@ -165,12 +165,16 @@ def get_price_window(
 def list_runs(
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
     before: str | None = None,
+    symbol: Annotated[str | None, Query(pattern=r"^[A-Za-z0-9.]{1,10}$")] = None,
     user: AuthenticatedUser = Depends(get_current_user),
     repo: ResearchRunRepository = Depends(get_research_repository),
     executor: RunExecutor = Depends(get_run_executor),
 ) -> ResearchRunPage:
     """
-    List owner-scoped research runs with keyset/cursor pagination.
+    List owner-scoped research runs with keyset/cursor pagination, all of them or
+    those whose symbol starts with `symbol`.
     """
     expire_stale_runs(repo, executor, now=datetime.now(UTC), user_id=user.id)
-    return repo.list_owned(user_id=user.id, limit=limit, before=before)
+    return repo.list_owned(
+        user_id=user.id, limit=limit, before=before, symbol_prefix=symbol
+    )

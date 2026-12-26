@@ -918,6 +918,42 @@ def test_list_owned_pagination(
     assert len(p2_data["items"]) >= 1
 
 
+def test_list_filters_by_the_start_of_a_symbol(
+    client: TestClient,
+    executor: RunExecutor,
+    auth_headers: dict,
+    other_auth_headers: dict,
+) -> None:
+    for sym in ["MSFT", "AMZN", "MSFT", "MS", "GOOGL"]:
+        _complete(client, executor, auth_headers, sym)
+    _complete(client, executor, other_auth_headers, "MSTR")
+
+    def symbols(query: str) -> tuple[list[str], str | None]:
+        response = client.get(f"/api/v1/research-runs?{query}", headers=auth_headers)
+        assert response.status_code == 200
+        body = response.json()
+        return [run["symbol"] for run in body["items"]], body["next_cursor"]
+
+    # A lower-case start finds every match, newest first, and only the owner's.
+    first, cursor = symbols("symbol=ms&limit=2")
+    assert first == ["MS", "MSFT"]
+    assert cursor is not None
+    # The next page keeps to the filter, and ends with it.
+    assert symbols(f"symbol=ms&limit=2&before={cursor}") == (["MSFT"], None)
+    assert symbols("symbol=SFT") == ([], None)
+
+
+@pytest.mark.parametrize("symbol", ["", "%25", "M_FT", "%00", "ABCDEFGHIJK"])
+def test_list_refuses_text_no_symbol_can_start_with(
+    client: TestClient, auth_headers: dict, symbol: str
+) -> None:
+    response = client.get(
+        f"/api/v1/research-runs?symbol={symbol}", headers=auth_headers
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "VALIDATION_ERROR"
+
+
 def test_symbols_lists_the_owners_symbols_and_nobody_elses(
     client: TestClient,
     executor: RunExecutor,
