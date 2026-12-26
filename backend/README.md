@@ -5,7 +5,7 @@ The backend executes durable, end-of-day research runs (accepted with `202` and 
 ## Stack and boundaries
 
 - FastAPI on Python 3.12, managed with `uv`
-- PostgreSQL 17 through SQLAlchemy 2 and psycopg 3; Alembic owns schema changes
+- PostgreSQL 18 through SQLAlchemy 2 and psycopg 3; Alembic owns schema changes
 - First-party email/password identity: Argon2id password hashes, 15-minute HS256 access tokens, rotating refresh tokens in an HttpOnly cookie, email verification and password reset. Accounts and research data are stored in PostgreSQL
 - Transactional email through any SMTP server (Gmail with an app password), Brevo's API, or a no-op sender for development and tests
 - Provider protocols in `app/providers/contracts.py`; adapters live beside it in `app/providers/` (Alpaca, Finnhub, SEC EDGAR, FRED, Tiingo and a fixture provider)

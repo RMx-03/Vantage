@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:17
+    image: postgres:18
     environment:
       POSTGRES_USER: vantage_owner
       POSTGRES_PASSWORD: ${POSTGRES_OWNER_PASSWORD:-vantage_owner}
@@ -11,7 +11,8 @@ services:
     ports:
       - "5433:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      # A new volume: PostgreSQL 18 cannot open files written by 17.
+      - postgres18_data:/var/lib/postgresql
       - ./backend/docker/postgres/init-runtime-role.sh:/docker-entrypoint-initdb.d/10-runtime-role.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U vantage_owner -d vantage"]
@@ -108,5 +109,5 @@ services:
     restart: unless-stopped
 
 volumes:
-  postgres_data:
+  postgres18_data:
   ollama_data:

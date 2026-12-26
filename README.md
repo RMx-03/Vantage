@@ -85,7 +85,7 @@ The research workbench stores each experiment's price history in your database s
 |---|---|
 | Frontend | React 19, TypeScript, Vite, Tailwind CSS 4, TanStack Query |
 | Backend | Python 3.12, FastAPI, LangGraph, SQLAlchemy 2, Alembic |
-| Database | PostgreSQL 17 |
+| Database | PostgreSQL 18 |
 | Accounts | First-party email and password: Argon2id, short-lived JWTs, rotating refresh cookies, email verification and password reset |
 | AI models | Gemini, Groq, or a local Ollama model; or none at all |
 | Market data | Alpaca free tier (needs keys; `fixture` for a keyless local stack), with Finnhub, SEC EDGAR, FRED and Tiingo for other roles |
@@ -151,7 +151,7 @@ Compose reads its configuration from the `.env` file in the **repository root**,
 
 The backend refuses to start if `AUTH_JWT_SECRET` or `TELEMETRY_USER_SALT` is missing, shorter than 32 bytes, or looks like a placeholder. A running API with a weak signing secret would issue forgeable tokens, so this is deliberate.
 
-`docker compose up --build` starts PostgreSQL 17, creates separate migration-owner and runtime database roles, applies migrations, and starts the API at `http://localhost:8000` and the frontend at `http://localhost:5173`. The default database passwords are for development only.
+`docker compose up --build` starts PostgreSQL 18, creates separate migration-owner and runtime database roles, applies migrations, and starts the API at `http://localhost:8000` and the frontend at `http://localhost:5173`. The default database passwords are for development only.
 
 To use a local Ollama model, start the `local` profile and set `LLM_PROVIDER=ollama` in `.env`:
 
@@ -160,6 +160,24 @@ docker compose --profile local up --build
 ```
 
 `docker compose down` stops everything and keeps your data. `docker compose down -v` also deletes local accounts, research history, and Ollama models.
+
+Local databases created with PostgreSQL 17 stay in the old `<project>_postgres_data` volume, and version 18 starts with an empty one. To carry your data over, run this from the repository root before you pull the change:
+
+```bash
+docker compose exec postgres pg_dump -U vantage_owner -d vantage -Fc -f /tmp/vantage-17.dump
+docker compose cp postgres:/tmp/vantage-17.dump vantage-17.dump
+```
+
+Then pull, and load it before the migrations run:
+
+```bash
+docker compose up -d --wait postgres
+docker compose cp vantage-17.dump postgres:/tmp/vantage-17.dump
+docker compose exec postgres pg_restore -U vantage_owner -d vantage --exit-on-error /tmp/vantage-17.dump
+docker compose up --build
+```
+
+The file holds local accounts, so delete it afterwards.
 
 ### Email in local development
 
@@ -210,7 +228,7 @@ Heroku builds the backend from `backend/Dockerfile` via `heroku.yml`, and runs d
 
 Every push runs four jobs:
 
-- **Backend Tests & Quality Gates.** Tests, lint, formatting, type checks, and an 85% coverage gate against a real PostgreSQL 17 database.
+- **Backend Tests & Quality Gates.** Tests, lint, formatting, type checks, and an 85% coverage gate against a real PostgreSQL 18 database.
 - **Frontend Tests, Lint & Build.** Dependency audit, unit tests with coverage, lint, a design-system check, and a production build.
 - **Mocked Browser Journey.** A Playwright run of the user journey against the development server, with the API mocked. This tests what the user sees, not the backend.
 - **Production Container Smoke Test.** Builds the production images, migrates a fresh database, and checks the following:
