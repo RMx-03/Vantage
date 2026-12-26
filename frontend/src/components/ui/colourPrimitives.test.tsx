@@ -23,6 +23,15 @@ describe('SignedValue', () => {
     expect(container.firstElementChild).not.toHaveClass('text-neg');
   });
 
+  it.each([
+    [-0.00001, '-0.00%'],
+    [0.00001, '0.00%'],
+  ])('gives %s no direction when it rounds to zero', (value, formatted) => {
+    const { container } = render(<SignedValue value={value} formatted={formatted} />);
+    expect(container).toHaveTextContent(/^0\.00%$/);
+    expect(container.firstElementChild).not.toHaveAttribute('class');
+  });
+
   it('says Unavailable instead of inventing a value', () => {
     render(<SignedValue value={null} formatted={null} />);
     expect(screen.getByText('Unavailable')).toBeVisible();

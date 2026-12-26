@@ -10,6 +10,8 @@ const twoDp = new Intl.NumberFormat('en-US', {
   maximumFractionDigits: 2,
 });
 const whole = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
+/** A small fall can round to "-0.00"; zero has no sign. */
+const unsignedZero = (text: string) => text.replace(/^-(?=[0.]+%?$)/, '');
 
 /**
  * A metric value in its unit, or null when the API has no value (callers show
@@ -19,9 +21,9 @@ export function formatMetricValue(value: number | null, unit: ResearchMetric['un
   if (value === null || Number.isNaN(value)) return null;
   switch (unit) {
     case 'ratio':
-      return ratio.format(value);
+      return unsignedZero(ratio.format(value));
     case 'percent':
-      return `${twoDp.format(value)}%`;
+      return unsignedZero(`${twoDp.format(value)}%`);
     case 'usd':
       return new Intl.NumberFormat('en-US', {
         style: 'currency',
@@ -33,7 +35,7 @@ export function formatMetricValue(value: number | null, unit: ResearchMetric['un
     case 'sessions':
       return whole.format(value);
     case 'index':
-      return twoDp.format(value);
+      return unsignedZero(twoDp.format(value));
     default:
       return String(value);
   }

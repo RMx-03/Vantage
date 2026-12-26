@@ -12,6 +12,11 @@ describe('formatMetricValue', () => {
     expect(formatMetricValue(17.456, 'index')).toBe('17.46');
   });
 
+  it('writes a fall that rounds to zero without a minus sign', () => {
+    expect(formatMetricValue(-0.00001, 'ratio')).toBe('0.00%');
+    expect(formatMetricValue(-0.00006, 'ratio')).toBe('-0.01%');
+  });
+
   it('returns null for a missing value, never zero', () => {
     expect(formatMetricValue(null, 'ratio')).toBeNull();
     expect(formatMetricValue(Number.NaN, 'count')).toBeNull();
