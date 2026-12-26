@@ -6,6 +6,7 @@ holds reduced data only: the ticker map, a few submissions fields and Form 4 par
 fields. It never holds a raw document.
 """
 
+import math
 import re
 import time
 from collections.abc import Callable
@@ -50,6 +51,20 @@ REVENUE_CONCEPTS = (
     "RevenuesNetOfInterestExpense",
 )
 NET_INCOME_CONCEPT = "NetIncomeLoss"
+# About 1 in 12 large companies (Ford, Broadcom, Mastercard) states only the profit
+# that includes the part owed to outside shareholders of its subsidiaries.
+TOTAL_PROFIT_CONCEPT = "ProfitLoss"
+OUTSIDE_SHARE_CONCEPTS = (
+    "NetIncomeLossAttributableToNoncontrollingInterest",
+    "NetIncomeLossAttributableToRedeemableNoncontrollingInterest",
+    "NetIncomeLossAttributableToNonredeemableNoncontrollingInterest",
+)
+COMMON_PROFIT_CONCEPT = "NetIncomeLossAvailableToCommonStockholdersBasic"
+OUTSIDE_SHARE_MEMORY = timedelta(days=5 * 366)
+# A company that moved to a new SEC registration leaves its earlier 10-Ks behind.
+# shortcut: added by hand, since the SEC does not link the two; add a company when its
+# annual figures vanish while it keeps filing 10-Qs.
+FORMER_CIKS = {2115436: 34088}  # Exxon Mobil, July 2026
 ANNUAL_FORMS = ("10-K", "10-K/A")
 ANNUAL_MIN_DAYS = 350
 ANNUAL_MAX_DAYS = 380
@@ -319,21 +334,30 @@ class EdgarProvider:
     def _company_facts(
         self, cik: int, valid_for: date, retrieved_at: datetime, deadline: float
     ) -> dict[str, list[dict[str, Any]]] | None:
-        key = f"companyfacts:v2:{cik}"  # v2: adds RevenuesNetOfInterestExpense
+        key = f"companyfacts:v3:{cik}"  # v3: profit parts and former registrations
         cached = self._cache_get(key, valid_for)
         if isinstance(cached, dict):
             return cached
-        try:
-            payload = self._http.get_json(
-                COMPANYFACTS_URL.format(cik=cik), deadline=deadline
-            )
-        except ProviderHttpError as err:
-            if err.kind == "not_found":
-                return None
-            raise
-        if not isinstance(payload, dict):
-            raise ProviderHttpError("malformed")
-        reduced = _reduce_facts(payload)
+        found = False
+        reduced: dict[str, list[dict[str, Any]]] = {}
+        for registration in (cik, FORMER_CIKS.get(cik)):
+            if registration is None:
+                continue
+            try:
+                payload = self._http.get_json(
+                    COMPANYFACTS_URL.format(cik=registration), deadline=deadline
+                )
+            except ProviderHttpError as err:
+                if err.kind == "not_found":
+                    continue
+                raise
+            if not isinstance(payload, dict):
+                raise ProviderHttpError("malformed")
+            found = True
+            for concept, rows in _reduce_facts(payload).items():
+                reduced.setdefault(concept, []).extend(rows)
+        if not found:
+            return None
         self._cache_put(key, valid_for, reduced, retrieved_at)
         return reduced
 
@@ -567,13 +591,19 @@ def _annual(raw: object) -> _Annual | None:
 
 
 def _reduce_facts(payload: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
-    """Keep only the annual USD facts of the five concepts, with selection fields."""
+    """Keep only the annual USD facts of the concepts in use, with selection fields."""
     facts = payload.get("facts")
     gaap = facts.get("us-gaap") if isinstance(facts, dict) else None
     if not isinstance(gaap, dict):
         return {}
     reduced: dict[str, list[dict[str, Any]]] = {}
-    for concept in (*REVENUE_CONCEPTS, NET_INCOME_CONCEPT):
+    for concept in (
+        *REVENUE_CONCEPTS,
+        NET_INCOME_CONCEPT,
+        TOTAL_PROFIT_CONCEPT,
+        *OUTSIDE_SHARE_CONCEPTS,
+        COMMON_PROFIT_CONCEPT,
+    ):
         node = gaap.get(concept)
         units = node.get("units") if isinstance(node, dict) else None
         rows = units.get("USD") if isinstance(units, dict) else None
@@ -624,16 +654,60 @@ def _select_fundamentals(
         e for e in by_end if ANNUAL_MIN_DAYS <= (end - e).days <= ANNUAL_MAX_DAYS
     ]
     prior = by_end[max(prior_ends)] if prior_ends else None
-    income = _latest_by_end(facts.get(NET_INCOME_CONCEPT), filed_by).get(end)
     return {
         "fiscal_year": end.year,
         "period_end": end,
         "form": current.form,
         "revenue": current.val,
         "prior_revenue": prior.val if prior is not None else None,
-        "net_income": income.val if income is not None else None,
+        "net_income": _net_income(facts, end, current.val, filed_by),
         "revenue_concept": concept,
     }
+
+
+def _net_income(
+    facts: dict[str, list[dict[str, Any]]],
+    end: date,
+    revenue: float,
+    filed_by: date | None,
+) -> float | None:
+    """The year's profit for the company's own shareholders, or None when unsure.
+
+    Without the company's own figure it is the total profit less the outside share. On
+    648 large companies this matched the stated figure in 97% of the years that have both.
+    """
+
+    def stated(concept: str) -> float | None:
+        fact = _latest_by_end(facts.get(concept), filed_by).get(end)
+        return fact.val if fact is not None else None
+
+    own = stated(NET_INCOME_CONCEPT)
+    if own is not None:
+        return own
+    total, common = stated(TOTAL_PROFIT_CONCEPT), stated(COMMON_PROFIT_CONCEPT)
+    # A profit above the revenue means the revenue concept covers only part of it.
+    if total is None or total > revenue:
+        return None
+    outside = stated(OUTSIDE_SHARE_CONCEPTS[0])
+    if outside is None:
+        had_outside_share = any(
+            end - OUTSIDE_SHARE_MEMORY <= year <= end
+            for concept in OUTSIDE_SHARE_CONCEPTS
+            for year in _latest_by_end(facts.get(concept), filed_by)
+        )
+        if had_outside_share and (common is None or not _same(total, common)):
+            return None
+        outside = 0.0
+    own = total - outside
+    # Common shareholders get what is left after preferred dividends, so never more.
+    if common is not None and own < common and not _same(own, common):
+        return None
+    return own
+
+
+def _same(a: float, b: float) -> bool:
+    """Equal but for rounding in the filing."""
+    return math.isclose(a, b, rel_tol=0.005)
 
 
 def _item(

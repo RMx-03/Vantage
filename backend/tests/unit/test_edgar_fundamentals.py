@@ -294,7 +294,7 @@ def test_second_call_uses_the_cache_and_payload_is_reduced() -> None:
     assert tickers.call_count == 1
     assert facts.call_count == 1
     assert first.model_dump() == second.model_dump()
-    entry = cache.get("edgar", "companyfacts:v2:320193", date(2026, 11, 13))
+    entry = cache.get("edgar", "companyfacts:v3:320193", date(2026, 11, 13))
     assert entry is not None
     payload = entry.payload
     assert set(payload) == {RCC, "SalesRevenueNet", NET_INCOME_CONCEPT}
@@ -587,3 +587,142 @@ def test_without_a_cutoff_age_is_measured_from_the_retrieval_date() -> None:
     snapshot = fetch(make_provider())
 
     assert snapshot.quality is ComponentQuality.STALE
+
+
+def _year(val: float, year: int = 2025) -> dict[str, Any]:
+    return fact(f"{year}-01-01", f"{year}-12-31", val, filed=f"{year + 1}-02-10")
+
+
+OUTSIDE = "NetIncomeLossAttributableToNoncontrollingInterest"
+REDEEMABLE = "NetIncomeLossAttributableToRedeemableNoncontrollingInterest"
+COMMON = "NetIncomeLossAvailableToCommonStockholdersBasic"
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    ("concepts", "expected"),
+    [
+        # Ford and Freeport: the part owed to outside shareholders is taken off.
+        ({"ProfitLoss": [_year(41.5)], OUTSIDE: [_year(19.5)]}, 22.0),
+        # A loss, with an outside share of profit on top.
+        ({"ProfitLoss": [_year(-81.6)], OUTSIDE: [_year(0.2)]}, -81.8),
+        # Illinois Tool Works: no outside shareholders at all.
+        ({"ProfitLoss": [_year(30.0)]}, 30.0),
+        # Broadcom: the last outside share is six years old.
+        ({"ProfitLoss": [_year(30.0)], OUTSIDE: [_year(2.0, 2019)]}, 30.0),
+        # Outside shareholders recently, none stated this year: only a match proves it.
+        ({"ProfitLoss": [_year(30.0)], OUTSIDE: [_year(2.0, 2023)]}, None),
+        ({"ProfitLoss": [_year(30.0)], REDEEMABLE: [_year(2.0)]}, None),
+        (
+            {
+                "ProfitLoss": [_year(30.0)],
+                OUTSIDE: [_year(2.0, 2023)],
+                COMMON: [_year(30.0)],
+            },
+            30.0,
+        ),
+        # Less than the common shareholders' part of it cannot be right.
+        (
+            {
+                "ProfitLoss": [_year(30.0)],
+                OUTSIDE: [_year(20.0)],
+                COMMON: [_year(25.0)],
+            },
+            None,
+        ),
+        # Interactive Brokers: a profit above the revenue means the revenue is partial.
+        ({"ProfitLoss": [_year(130.0)], OUTSIDE: [_year(90.0)]}, None),
+        # The company's own figure always wins.
+        ({"NetIncomeLoss": [_year(21.0)], "ProfitLoss": [_year(30.0)]}, 21.0),
+        # Common shareholders' profit alone may leave out preferred dividends.
+        ({COMMON: [_year(25.0)]}, None),
+    ],
+)
+def test_net_income_without_its_own_concept(
+    concepts: dict[str, Any], expected: float | None
+) -> None:
+    mock_tickers()
+    mock_facts(doc(Revenues=[_year(90.0, 2024), _year(100.0)], **concepts))
+
+    snapshot = fetch(make_provider())
+
+    assert snapshot.net_income == (
+        None if expected is None else pytest.approx(expected)
+    )
+    assert snapshot.quality is (
+        ComponentQuality.PARTIAL if expected is None else ComponentQuality.FRESH
+    )
+
+
+@respx.mock
+def test_net_income_ignores_parts_filed_after_the_cutoff() -> None:
+    mock_tickers()
+    later = {**_year(10.0), "filed": "2026-12-01"}
+    mock_facts(
+        doc(
+            Revenues=[_year(100.0)],
+            ProfitLoss=[_year(30.0)],
+            **{OUTSIDE: [_year(8.0), later]},
+        )
+    )
+
+    snapshot = make_provider().fetch_fundamentals("aapl", RETRIEVED, cutoff=RUN_CUTOFF)
+
+    assert snapshot.net_income == pytest.approx(22.0)
+
+
+XOM_TICKERS = {"0": {"cik_str": 2115436, "ticker": "XOM", "title": "ExxonMobil"}}
+XOM_NEW = "https://data.sec.gov/api/xbrl/companyfacts/CIK0002115436.json"
+XOM_FORMER = "https://data.sec.gov/api/xbrl/companyfacts/CIK0000034088.json"
+
+
+@respx.mock
+def test_a_new_registration_keeps_the_annual_reports_of_the_former_one() -> None:
+    respx.get(TICKERS_URL).mock(return_value=httpx.Response(200, json=XOM_TICKERS))
+    quarter = fact(
+        "2026-07-01", "2026-09-30", 85.0, form="10-Q", fp="Q3", filed="2026-11-02"
+    )
+    mock_facts(doc(Revenues=[quarter]), XOM_NEW)
+    former = mock_facts(
+        doc(
+            Revenues=[_year(340.0, 2024), _year(330.0)],
+            NetIncomeLoss=[_year(29.0)],
+        ),
+        XOM_FORMER,
+    )
+    provider = make_provider()
+
+    snapshot = fetch(provider, "xom")
+    fetch(provider, "xom")
+
+    assert snapshot.quality is ComponentQuality.FRESH
+    assert snapshot.fiscal_year == 2025
+    assert snapshot.revenue == 330.0
+    assert snapshot.prior_revenue == 340.0
+    assert snapshot.net_income == 29.0
+    assert former.call_count == 1  # both registrations are cached together
+
+
+@respx.mock
+def test_the_new_registration_takes_over_once_it_files_a_10k() -> None:
+    respx.get(TICKERS_URL).mock(return_value=httpx.Response(200, json=XOM_TICKERS))
+    restated = {**_year(331.0), "filed": "2027-02-12"}
+    mock_facts(doc(Revenues=[restated, _year(350.0, 2026)]), XOM_NEW)
+    mock_facts(doc(Revenues=[_year(330.0)]), XOM_FORMER)
+
+    snapshot = fetch(make_provider(), "xom")
+
+    assert snapshot.fiscal_year == 2026
+    assert snapshot.prior_revenue == 331.0
+
+
+@respx.mock
+def test_an_unreachable_former_registration_is_a_failure_not_a_gap() -> None:
+    respx.get(TICKERS_URL).mock(return_value=httpx.Response(200, json=XOM_TICKERS))
+    mock_facts(doc(), XOM_NEW)
+    respx.get(XOM_FORMER).mock(return_value=httpx.Response(503))
+
+    with pytest.raises(VantageError) as caught:
+        fetch(make_provider(), "xom")
+
+    assert caught.value.code == "FILINGS_PROVIDER_FAILED"
