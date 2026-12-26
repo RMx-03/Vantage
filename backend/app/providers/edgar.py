@@ -50,6 +50,9 @@ REVENUE_CONCEPTS = (
     # Banks' net revenue; MS, GS and WFC stopped tagging Revenues years ago.
     "RevenuesNetOfInterestExpense",
 )
+# A bank's revenue, when it states both. Its other revenue concepts often hold only the
+# fees: Huntington's $1.6B of $8.2B.
+BANK_REVENUE_CONCEPTS = ("InterestIncomeExpenseNet", "NoninterestIncome")
 NET_INCOME_CONCEPT = "NetIncomeLoss"
 # About 1 in 12 large companies (Ford, Broadcom, Mastercard) states only the profit
 # that includes the part owed to outside shareholders of its subsidiaries.
@@ -334,7 +337,7 @@ class EdgarProvider:
     def _company_facts(
         self, cik: int, valid_for: date, retrieved_at: datetime, deadline: float
     ) -> dict[str, list[dict[str, Any]]] | None:
-        key = f"companyfacts:v3:{cik}"  # v3: profit parts and former registrations
+        key = f"companyfacts:v4:{cik}"  # v4: adds the parts of bank revenue
         cached = self._cache_get(key, valid_for)
         if isinstance(cached, dict):
             return cached
@@ -599,6 +602,7 @@ def _reduce_facts(payload: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
     reduced: dict[str, list[dict[str, Any]]] = {}
     for concept in (
         *REVENUE_CONCEPTS,
+        *BANK_REVENUE_CONCEPTS,
         NET_INCOME_CONCEPT,
         TOTAL_PROFIT_CONCEPT,
         *OUTSIDE_SHARE_CONCEPTS,
@@ -638,9 +642,20 @@ def _latest_by_end(rows: object, filed_by: date | None = None) -> dict[date, _An
 def _select_fundamentals(
     facts: dict[str, list[dict[str, Any]]], filed_by: date | None = None
 ) -> dict[str, Any] | None:
+    net_interest, other_income = (
+        _latest_by_end(facts.get(c), filed_by) for c in BANK_REVENUE_CONCEPTS
+    )
+    # The first of equals wins, so a bank's full revenue comes before a stated part.
+    candidates = {
+        "+".join(BANK_REVENUE_CONCEPTS): {
+            end: _Annual(part.start, end, part.filed, part.form, part.val + other.val)
+            for end, part in net_interest.items()
+            if (other := other_income.get(end)) is not None
+        },
+        **{c: _latest_by_end(facts.get(c), filed_by) for c in REVENUE_CONCEPTS},
+    }
     best: tuple[str, dict[date, _Annual], date] | None = None
-    for concept in REVENUE_CONCEPTS:
-        by_end = _latest_by_end(facts.get(concept), filed_by)
+    for concept, by_end in candidates.items():
         if not by_end:
             continue
         latest = max(by_end)
@@ -650,6 +665,9 @@ def _select_fundamentals(
         return None
     concept, by_end, end = best
     current = by_end[end]
+    interest = net_interest.get(end)
+    if concept in REVENUE_CONCEPTS and interest and interest.val > current.val:
+        return None  # only part of the revenue, and the rest is not stated
     prior_ends = [
         e for e in by_end if ANNUAL_MIN_DAYS <= (end - e).days <= ANNUAL_MAX_DAYS
     ]

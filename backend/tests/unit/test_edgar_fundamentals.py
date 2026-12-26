@@ -294,7 +294,7 @@ def test_second_call_uses_the_cache_and_payload_is_reduced() -> None:
     assert tickers.call_count == 1
     assert facts.call_count == 1
     assert first.model_dump() == second.model_dump()
-    entry = cache.get("edgar", "companyfacts:v3:320193", date(2026, 11, 13))
+    entry = cache.get("edgar", "companyfacts:v4:320193", date(2026, 11, 13))
     assert entry is not None
     payload = entry.payload
     assert set(payload) == {RCC, "SalesRevenueNet", NET_INCOME_CONCEPT}
@@ -726,3 +726,93 @@ def test_an_unreachable_former_registration_is_a_failure_not_a_gap() -> None:
         fetch(make_provider(), "xom")
 
     assert caught.value.code == "FILINGS_PROVIDER_FAILED"
+
+
+FEES = "RevenueFromContractWithCustomerExcludingAssessedTax"
+NET_INTEREST = "InterestIncomeExpenseNet"
+OTHER_INCOME = "NoninterestIncome"
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    "stated",
+    [
+        # Huntington: the only revenue concept holds the fees.
+        {FEES: [_year(14.0, 2024), _year(15.6)]},
+        # Regions: that concept stopped years ago.
+        {FEES: [_year(1.0, 2021)]},
+        # Truist: no revenue concept at all.
+        {},
+        # Zions: Revenues holds the fees too.
+        {"Revenues": [_year(14.0, 2024), _year(15.6)]},
+    ],
+)
+def test_bank_revenue_is_net_interest_plus_other_income(
+    stated: dict[str, Any],
+) -> None:
+    mock_tickers()
+    mock_facts(
+        doc(
+            **stated,
+            **{
+                NET_INTEREST: [_year(53.0, 2024), _year(59.9)],
+                OTHER_INCOME: [_year(20.0, 2024), _year(21.8)],
+            },
+            NetIncomeLoss=[_year(22.1)],
+        )
+    )
+
+    snapshot = fetch(make_provider())
+
+    assert snapshot.quality is ComponentQuality.FRESH
+    assert snapshot.fiscal_year == 2025
+    assert snapshot.revenue == pytest.approx(81.7)
+    assert snapshot.prior_revenue == pytest.approx(73.0)
+    assert snapshot.revenue_concept == f"{NET_INTEREST}+{OTHER_INCOME}"
+    assert snapshot.net_income == 22.1
+
+
+@respx.mock
+def test_bank_revenue_needs_both_parts_of_the_year() -> None:
+    mock_tickers()
+    mock_facts(
+        doc(
+            Revenues=[_year(80.0)],
+            **{NET_INTEREST: [_year(59.9)], OTHER_INCOME: [_year(20.0, 2024)]},
+        )
+    )
+
+    snapshot = fetch(make_provider())
+
+    assert snapshot.revenue == 80.0
+    assert snapshot.revenue_concept == "Revenues"
+
+
+@respx.mock
+def test_bank_revenue_ignores_a_part_filed_after_the_cutoff() -> None:
+    mock_tickers()
+    restated = {**_year(30.0), "filed": "2026-12-01"}
+    mock_facts(
+        doc(
+            **{
+                NET_INTEREST: [_year(59.9)],
+                OTHER_INCOME: [_year(21.8), restated],
+            }
+        )
+    )
+
+    snapshot = make_provider().fetch_fundamentals("aapl", RETRIEVED, cutoff=RUN_CUTOFF)
+
+    assert snapshot.revenue == pytest.approx(81.7)
+
+
+@respx.mock
+def test_revenue_below_net_interest_income_is_not_shown() -> None:
+    # FVCBankcorp states its fees and net interest income, but no other income.
+    mock_tickers()
+    mock_facts(doc(**{FEES: [_year(2.0)], NET_INTEREST: [_year(59.9)]}))
+
+    snapshot = fetch(make_provider())
+
+    assert snapshot.quality is ComponentQuality.MISSING
+    assert snapshot.revenue is None
