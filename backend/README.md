@@ -126,6 +126,7 @@ Other settings that matter in a deployment:
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD` | SMTP delivery. For Gmail: `smtp.gmail.com`, `587` (STARTTLS; `465` uses implicit TLS), the account address and a Google app password. TLS is always negotiated before the password is sent. |
 | `BREVO_API_KEY` | A Brevo API key (`xkeysib-…`), not an SMTP key. |
 | `EMAIL_FROM` | The sender. With Gmail, the account address or a verified alias; with Brevo, a sender verified there. |
+| `ALERT_EMAIL` | Who is told when a news source stops working; see Watching the news sources below. Empty by default. |
 | `MARKET_PROVIDER`, `NEWS_PROVIDERS`, `FILINGS_PROVIDER`, `MACRO_PROVIDER`, `PRICE_CROSSCHECK_PROVIDER` | Which provider serves each data role. Defaults: `alpaca`, `alpaca,finnhub` (comma list), `edgar`, `fred`, `none`. Allowed values are listed in `.env.example`; see Data providers below. |
 | `ALPACA_API_KEY_ID`, `ALPACA_API_SECRET_KEY`, `FINNHUB_API_KEY`, `FRED_API_KEY`, `TIINGO_API_KEY` | Provider credentials, empty by default and redacted. A missing key leaves that role not configured; it does not stop startup. |
 | `SEC_USER_AGENT` | User-Agent for SEC EDGAR; the SEC requires it and a contact in it. No default; redacted. |
@@ -184,6 +185,16 @@ python -m scripts.refresh_company_list
 ```
 
 It takes 15 to 20 minutes, because the SEC limits request rates. If it fails, the stored list stays as it was. Run it again to refresh the list, by hand or as a Heroku Scheduler job.
+
+## Watching the news sources
+
+A news source can stop without an error, by answering with no articles. This check asks each source in `NEWS_PROVIDERS` for the last three days of news on three large companies, and emails `ALERT_EMAIL` when one has none twice in a row, a minute apart. It is intended for a daily Heroku Scheduler job, from `backend/`:
+
+```bash
+python -m scripts.check_news_sources
+```
+
+It sends nothing while every source works, and ends with an error when one is down or no email can be sent. Add `--test` to send only a test email.
 
 ## Data providers
 

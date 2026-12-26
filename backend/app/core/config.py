@@ -179,6 +179,8 @@ class Settings(BaseSettings):
     SMTP_PASSWORD: str = ""
     EMAIL_FROM: str = "Vantage <noreply@example.invalid>"
     EMAIL_TIMEOUT_SECONDS: int = Field(default=10, gt=0)
+    # Who scripts/check_news_sources.py tells when a news source stops working.
+    ALERT_EMAIL: str = ""
     # Public origin used to build verification and reset links.
     APP_BASE_URL: str = "http://localhost:5173"
     EMAIL_VERIFICATION_TTL_SECONDS: int = Field(default=86400, gt=0)
