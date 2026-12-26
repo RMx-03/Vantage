@@ -19,7 +19,7 @@ from app.services.metrics import ROLE_METRIC_KEYS
 from app.services.quality import assess_quality
 from app.services.run_inputs import OPTIONAL_ROLES, RunInputs
 
-POLICY_VERSION: Literal["research-policy-v3"] = "research-policy-v3"
+POLICY_VERSION: Literal["research-policy-v4"] = "research-policy-v4"
 CROSSCHECK_THRESHOLD: float = 0.01
 VOLATILITY_THRESHOLD: float = 0.40
 
@@ -212,10 +212,9 @@ def collect_registered_reasons(
                     )
                 )
 
-    if interpretation.sentiment_label == "negative" or (
-        interpretation.sentiment_score is not None
-        and interpretation.sentiment_score < 0.0
-    ):
+    # The label, not the score: a mixed reading a little below zero moves between
+    # runs on the same news, and the status moved with it.
+    if interpretation.sentiment_label == "negative":
         score_repr = (
             f" (score: {interpretation.sentiment_score:.2f})"
             if interpretation.sentiment_score is not None
@@ -229,7 +228,6 @@ def collect_registered_reasons(
                 description=f"Qualitative interpretation identified negative news sentiment{score_repr}.",
                 evidence_ids=interpretation.evidence_ids,
                 policy_version=POLICY_VERSION,
-                threshold=0.0,
             )
         )
 

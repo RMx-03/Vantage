@@ -559,6 +559,83 @@
         "title": "OverallQuality",
         "type": "string"
       },
+      "PolicyCheck": {
+        "additionalProperties": false,
+        "description": "One check behind a run's research status, as that run recorded it.",
+        "properties": {
+          "finding": {
+            "title": "Finding",
+            "type": "string"
+          },
+          "key": {
+            "enum": [
+              "prices",
+              "volatility",
+              "price_sources",
+              "news_tone",
+              "other_data"
+            ],
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "reason_codes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reason Codes",
+            "type": "array"
+          },
+          "rule": {
+            "title": "Rule",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "clear",
+              "flagged",
+              "not_checked"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "threshold": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Threshold"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "state",
+          "finding",
+          "rule",
+          "reason_codes"
+        ],
+        "title": "PolicyCheck",
+        "type": "object"
+      },
       "PriceWindow": {
         "additionalProperties": false,
         "properties": {
@@ -911,6 +988,13 @@
               }
             ],
             "title": "As Of"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/PolicyCheck"
+            },
+            "title": "Checks",
+            "type": "array"
           },
           "completed_at": {
             "anyOf": [

@@ -44,7 +44,7 @@ The refresh cookie is scoped to `Path=/api/v1/auth`. `refresh` and `logout` reje
 All research routes require a valid Vantage access token. Creating a run also requires a verified email address; an unverified account receives `403`.
 
 - `POST /api/v1/research-runs` accepts the run and returns `202` with a `running` run and a `Location` header; the run executes in the background. A client that sends `Prefer: respond-async` also gets `Preference-Applied: respond-async`, but the header is not required
-- `GET /api/v1/research-runs/{run_id}` retrieves an owner-scoped run
+- `GET /api/v1/research-runs/{run_id}` retrieves an owner-scoped run. Its `checks` say what the research status rests on: each is `clear`, `flagged` or `not_checked`, told from what the run stored. A run is `informational` exactly when none is flagged
 - `GET /api/v1/research-runs/{run_id}/price-window` returns the run's stored 21-session adjusted closes and volume, with SPY and sector closes aligned by date (`null` where a date is missing), the stored price and volume quality, and `market_status`/`sector_status` (`available`, `unavailable` when requested but no aligned close came back, `not_requested`) with the requested `sector_symbol`; owner-scoped like the run itself, and `404 PRICE_WINDOW_UNAVAILABLE` when the run stored no snapshot
 - `GET /api/v1/research-runs?limit=20&before=...&symbol=MS` lists owner-scoped history, newest first; the optional `symbol` keeps the runs whose symbol starts with it
 - `GET /api/v1/research-runs/symbols` lists every symbol the owner has researched, the most recently run first, each with its run count, its newest run and the headline values of its newest completed run

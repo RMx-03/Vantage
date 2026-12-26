@@ -31,6 +31,7 @@ from app.domain.research import (
     NewsSnapshot,
     PriceCrossCheckSnapshot,
     OverallQuality,
+    PolicyCheck,
     PriceWindow,
     ProviderRecord,
     Reason,
@@ -45,6 +46,7 @@ from app.domain.research import (
     build_price_window,
 )
 from app.domain.urls import safe_stored_url
+from app.services.checks import checks_behind_status
 from app.services.snapshots import combined_snapshot_hash
 
 
@@ -704,6 +706,22 @@ class ResearchRunRepository:
         ):
             last_close = _last_close(row.snapshot.price_bars)
 
+        reasons = [Reason.model_validate(r) for r in row.reasons]
+        metrics = [ResearchMetric.model_validate(m) for m in row.metrics]
+        checks: list[PolicyCheck] = []
+        if (
+            row.workflow_status == WorkflowStatus.SUCCEEDED.value
+            and data_quality is not None
+        ):
+            checks = checks_behind_status(
+                reasons=reasons,
+                metrics=metrics,
+                quality=data_quality,
+                interpretation=interpretation,
+                as_of=row.as_of,
+                policy_version=row.policy_version,
+            )
+
         return ResearchRun(
             run_id=row.public_id,
             symbol=cast(Any, row.symbol),
@@ -715,8 +733,8 @@ class ResearchRunRepository:
                 ResearchStatus(row.research_status) if row.research_status else None
             ),
             summary=row.summary,
-            reasons=[Reason.model_validate(r) for r in row.reasons],
-            metrics=[ResearchMetric.model_validate(m) for m in row.metrics],
+            reasons=reasons,
+            metrics=metrics,
             data_quality=data_quality,
             sources=sources,
             warnings=list(row.warnings or []),
@@ -733,4 +751,5 @@ class ResearchRunRepository:
             error_code=row.error_code,
             error_message_safe=row.error_message_safe,
             last_close=last_close,
+            checks=checks,
         )

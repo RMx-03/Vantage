@@ -6,6 +6,7 @@ import PriceWindowPanel from '../PriceWindowPanel';
 import ReasonsList from '../ReasonsList';
 import ReportPanel from '../ReportPanel';
 import SourcesList from '../SourcesList';
+import { whyTitle } from '../whyTitle';
 import type { LayoutProps } from './types';
 
 /** Mode D: the panels one after another; the page scrolls inside `main` like today's report. */
@@ -20,7 +21,7 @@ export default function StackedLayout({ run, previous, selection: s }: LayoutPro
   return (
     <div className="flex flex-col gap-3">
       <PriceWindowPanel run={run} selectedEvidence={sel.evidence} onSelectEvidence={s.selectEvidence} />
-      <ReportPanel title="Why this result?" icon="help" aux={run.versions.policy}>
+      <ReportPanel title={whyTitle(run)} icon="help" aux={run.versions.policy}>
         <ReasonsList
           run={run}
           selectedReason={sel.reason}

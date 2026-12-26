@@ -30,6 +30,19 @@ export interface Reason {
   threshold?: number | null;
 }
 
+/** One check behind a run's research status, as that run recorded it. */
+export interface PolicyCheck {
+  key: string;
+  label: string;
+  state: 'clear' | 'flagged' | 'not_checked';
+  finding: string;
+  rule: string;
+  /** The run's reasons about this check; an info reason leaves it clear. */
+  reason_codes: string[];
+  value: number | null;
+  threshold: number | null;
+}
+
 export interface DataQuality {
   overall: OverallQuality;
   prices: ComponentQuality;
@@ -152,6 +165,8 @@ export interface ResearchRun {
   error_message_safe?: string | null;
   /** The run's last stored adjusted close; absent from a server older than this field. */
   last_close?: number | null;
+  /** What the research status rests on; absent from a server older than this field. */
+  checks?: PolicyCheck[];
 }
 
 /** One symbol the user has researched. */
