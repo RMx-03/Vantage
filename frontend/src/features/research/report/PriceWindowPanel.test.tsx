@@ -177,6 +177,37 @@ describe('PriceWindowPanel', () => {
     expect(column(region, 'SPY vs first session')[10]).toBe('Unavailable');
   });
 
+  it('says a series is unavailable when its first close is missing, never measures it from a later day', async () => {
+    const closes = [...priceWindowFixture.market!.closes];
+    closes[0] = null;
+    fetchWindow.mockResolvedValue({ ...priceWindowFixture, market: { symbol: 'SPY', closes } });
+    renderPanel();
+    const region = await loaded();
+
+    expect(new Set(column(region, 'SPY vs first session'))).toEqual(new Set(['Unavailable']));
+    expect(within(region).getByTestId('price-legend')).toHaveTextContent('SPY Unavailable');
+    expect(region.querySelector('path[data-series="SPY"]')).toBeNull();
+  });
+
+  it('does not compare SPY with itself', async () => {
+    fetchWindow.mockResolvedValue({ ...priceWindowFixture, symbol: 'SPY', market: null, market_status: 'unavailable' });
+    renderPanel();
+    const region = await loaded();
+
+    expect(within(within(region).getByTestId('price-legend')).getAllByText(/SPY/)).toHaveLength(1);
+    expect(within(region).getByTestId('price-readout')).not.toHaveTextContent('Unavailable');
+    expect(within(region).getAllByRole('columnheader', { name: 'SPY vs first session' })).toHaveLength(1);
+  });
+
+  it('writes a small volume in full, never as 0.00M', async () => {
+    const sessions = priceWindowFixture.sessions.map((s) => ({ ...s, volume: 4_120 }));
+    fetchWindow.mockResolvedValue({ ...priceWindowFixture, sessions });
+    renderPanel();
+    const region = await loaded();
+
+    expect(within(region).getByTestId('price-readout')).toHaveTextContent('Vol 4,120');
+  });
+
   it('groups evidence markers by session and type, with the count', async () => {
     renderPanel();
     const region = await loaded();

@@ -25,6 +25,7 @@ const day = (date: string) => DAY.format(new Date(`${date}T00:00:00Z`));
 const pct = (v: number | null | undefined) =>
   finite(v) ? formatMetricValue(v, 'ratio')!.replace(/^-/, '−') : 'Unavailable';
 const whole = new Intl.NumberFormat('en-US');
+const volume = (v: number) => (v < 1e6 ? whole.format(v) : `${(v / 1e6).toFixed(2)}M`);
 // A context series' words come from its stored status, never from whether a series arrived.
 const absence = (status: ContextStatus) =>
   status === 'available' ? null : status === 'not_requested' ? 'Not configured' : 'Unavailable';
@@ -202,14 +203,18 @@ function PriceChart({
   const dates = w.sessions.map((s) => s.date);
   const closes = w.sessions.map((s) => s.close);
   const n = dates.length;
-  const sectorName = w.sector_symbol ?? 'Sector';
-  const marketAbsent = absence(w.market_status);
-  const sectorAbsent = absence(w.sector_status);
-  const rel = {
-    symbol: rebase(closes),
-    market: !marketAbsent && w.market ? rebase(w.market.closes) : null,
-    sector: !sectorAbsent && w.sector ? rebase(w.sector.closes) : null,
-  };
+  const own = rebase(closes);
+  // What the symbol is drawn against; SPY is never compared with itself.
+  const context = [
+    { name: 'SPY', style: SERIES.market, status: w.market_status, series: w.market },
+    { name: w.sector_symbol ?? 'Sector', style: SERIES.sector, status: w.sector_status, series: w.sector },
+  ]
+    .filter((c) => c.name !== w.symbol)
+    .map(({ name, style, status, series }) => {
+      const values = rebase(series?.closes ?? []);
+      return { name, style, values, absent: absence(status) ?? (values.some(finite) ? null : 'Unavailable') };
+    });
+  const compared = context.filter((c) => !c.absent);
   const dd = runDrawdown(run, closes);
   const groups = markerGroups(run.sources, dates);
   const band = coverageSpan(dates, run.snapshot?.news_coverage_start, run.snapshot?.news_coverage_end);
@@ -238,7 +243,7 @@ function PriceChart({
   const step = (W - PL - PR) / Math.max(1, n - 1);
   const x = (i: number) => PL + i * step;
   const shown = (
-    mode === 'relative' ? [...rel.symbol, ...(rel.market ?? []), ...(rel.sector ?? [])] : closes
+    mode === 'relative' ? [...own, ...compared.flatMap((c) => c.values)] : closes
   ).filter(finite);
   const lo = Math.min(...shown);
   const hi = Math.max(...shown);
@@ -274,8 +279,7 @@ function PriceChart({
     mode === 'relative'
       ? [
           { label: w.symbol, style: SERIES.symbol, absent: null },
-          { label: 'SPY', style: SERIES.market, absent: marketAbsent },
-          { label: sectorName, style: SERIES.sector, absent: sectorAbsent },
+          ...context.map((c) => ({ label: c.name, style: c.style, absent: c.absent })),
         ]
       : [
           { label: `${w.symbol} adj. close`, style: SERIES.symbol, absent: null },
@@ -284,9 +288,8 @@ function PriceChart({
   const lines =
     mode === 'relative'
       ? [
-          { name: sectorName, values: rel.sector, style: SERIES.sector },
-          { name: 'SPY', values: rel.market, style: SERIES.market },
-          { name: w.symbol, values: rel.symbol, style: SERIES.symbol },
+          ...[...compared].reverse(),
+          { name: w.symbol, values: own, style: SERIES.symbol },
         ]
       : [{ name: w.symbol, values: closes, style: SERIES.symbol }];
 
@@ -300,27 +303,19 @@ function PriceChart({
         <span className="text-on-surface">{day(dates[i])}</span>
         <span>
           {w.symbol} <b className="text-on-surface">${closes[i].toFixed(2)}</b>{' '}
-          <SignedValue value={rel.symbol[i]} formatted={pct(rel.symbol[i])} />
+          <SignedValue value={own[i]} formatted={pct(own[i])} />
         </span>
-        <span>
-          SPY{' '}
-          {marketAbsent ? (
-            <span className="text-outline">{marketAbsent}</span>
-          ) : (
-            <SignedValue value={rel.market?.[i] ?? null} formatted={pct(rel.market?.[i])} />
-          )}
-        </span>
-        <span>
-          {sectorName}{' '}
-          {sectorAbsent ? (
-            <span className="text-outline">{sectorAbsent}</span>
-          ) : (
-            <SignedValue value={rel.sector?.[i] ?? null} formatted={pct(rel.sector?.[i])} />
-          )}
-        </span>
-        <span>
-          {w.sessions[i].volume === 0 ? 'Vol not reported' : `Vol ${(w.sessions[i].volume / 1e6).toFixed(2)}M`}
-        </span>
+        {context.map((c) => (
+          <span key={c.name}>
+            {c.name}{' '}
+            {c.absent ? (
+              <span className="text-outline">{c.absent}</span>
+            ) : (
+              <SignedValue value={c.values[i] ?? null} formatted={pct(c.values[i])} />
+            )}
+          </span>
+        ))}
+        <span>Vol {w.sessions[i].volume === 0 ? 'not reported' : volume(w.sessions[i].volume)}</span>
       </div>
       <div
         data-testid="price-legend"
@@ -359,7 +354,7 @@ function PriceChart({
       <div ref={box} className="relative flex-1 min-h-[100px] w-full mt-1">
         <svg
           role="group"
-          aria-label={`${w.symbol} price window, ${n} sessions, with SPY, ${sectorName}, volume and evidence markers. Arrow keys read each session.`}
+          aria-label={`${w.symbol} price window, ${n} sessions, with ${context.map((c) => `${c.name}, `).join('')}volume and evidence markers. Arrow keys read each session.`}
           tabIndex={0}
           width={W}
           height={H}
@@ -422,21 +417,18 @@ function PriceChart({
           <text x={W - PR + 5} y={vb0 + 8} className="fill-outline">
             vol
           </text>
-          {lines.map(
-            (l) =>
-              l.values && (
-                <path
-                  key={l.name}
-                  data-series={l.name}
-                  d={pathFor(l.values, x, y)}
-                  fill="none"
-                  strokeWidth={l.style.width}
-                  strokeDasharray={l.style.dash}
-                  strokeLinecap="round"
-                  className={l.style.className}
-                />
-              ),
-          )}
+          {lines.map((l) => (
+            <path
+              key={l.name}
+              data-series={l.name}
+              d={pathFor(l.values, x, y)}
+              fill="none"
+              strokeWidth={l.style.width}
+              strokeDasharray={l.style.dash}
+              strokeLinecap="round"
+              className={l.style.className}
+            />
+          ))}
           {mode === 'price' && dd && (
             <g>
               <line
@@ -515,8 +507,7 @@ function PriceChart({
               'Date',
               `${w.symbol} adj. close`,
               `${w.symbol} vs first session`,
-              'SPY vs first session',
-              `${sectorName} vs first session`,
+              ...context.map((c) => `${c.name} vs first session`),
               'Volume',
             ].map((h) => (
               <th key={h} scope="col">
@@ -530,9 +521,10 @@ function PriceChart({
             <tr key={s.date}>
               <td>{s.date}</td>
               <td>${s.close.toFixed(2)}</td>
-              <td>{pct(rel.symbol[k])}</td>
-              <td>{marketAbsent ?? pct(rel.market?.[k])}</td>
-              <td>{sectorAbsent ?? pct(rel.sector?.[k])}</td>
+              <td>{pct(own[k])}</td>
+              {context.map((c) => (
+                <td key={c.name}>{c.absent ?? pct(c.values[k])}</td>
+              ))}
               <td>{s.volume === 0 ? 'Not reported' : whole.format(s.volume)}</td>
             </tr>
           ))}

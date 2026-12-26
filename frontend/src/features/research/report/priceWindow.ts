@@ -9,9 +9,9 @@ const utcDate = (iso: string) => {
   return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
 };
 
-/** Each value against the series' first available close; a missing close stays null. */
+/** Each value against the first session's close; a missing close stays null, and with no first close all are. */
 export function rebase(values: readonly (number | null)[]): (number | null)[] {
-  const base = values.find(finite);
+  const base = values[0];
   return values.map((v) => (finite(v) && base ? v / base - 1 : null));
 }
 
