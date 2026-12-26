@@ -1394,7 +1394,7 @@
   "paths": {
     "/api/v1/research-runs": {
       "get": {
-        "description": "List owner-scoped research runs with keyset/cursor pagination.",
+        "description": "List owner-scoped research runs with keyset/cursor pagination, all of them or\nthose whose symbol starts with `symbol`.",
         "operationId": "list_runs_api_v1_research_runs_get",
         "parameters": [
           {
@@ -1423,6 +1423,23 @@
                 }
               ],
               "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "symbol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[A-Za-z0-9.]{1,10}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Symbol"
             }
           }
         ],

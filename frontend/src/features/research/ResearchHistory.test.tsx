@@ -238,6 +238,57 @@ describe('ResearchHistory', () => {
     expect(await screen.findByRole('link', { name: /AAPL.*Jul 31, 2026/i })).toBeVisible();
   });
 
+  it('finds the runs of a symbol among every run, keeps to it on Load more, and clears', async () => {
+    const msft = { ...informationalRun, run_id: 'm1', symbol: 'MSFT' };
+    const older = { ...informationalRun, run_id: 'm2', symbol: 'MSFT' };
+    vi.mocked(api.listResearchRuns).mockImplementation(async (before, symbol) => {
+      if (!symbol) return { items: [informationalRun], next_cursor: 'all-2' };
+      if (symbol !== 'MSFT') return { items: [], next_cursor: null };
+      return before ? { items: [older], next_cursor: null } : { items: [msft], next_cursor: 'msft-2' };
+    });
+    renderAsOwner(<ResearchHistory />);
+    await screen.findByRole('link', { name: /^AAPL/ });
+
+    const filter = screen.getByRole('searchbox', { name: 'Filter runs by symbol' });
+    // Only what a symbol can hold is kept.
+    await userEvent.type(filter, ' ms-ft');
+    expect(filter).toHaveValue('MSFT');
+    expect(await screen.findByRole('link', { name: /^MSFT/ })).toBeVisible();
+    expect(screen.queryByRole('link', { name: /^AAPL/ })).not.toBeInTheDocument();
+    // The pause before asking: one request for the word, none for its letters.
+    expect(vi.mocked(api.listResearchRuns).mock.calls).toEqual([
+      [undefined, undefined],
+      [undefined, 'MSFT'],
+    ]);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await waitFor(() => expect(screen.getAllByRole('link', { name: /^MSFT/ })).toHaveLength(2));
+    expect(api.listResearchRuns).toHaveBeenLastCalledWith('msft-2', 'MSFT');
+
+    await userEvent.clear(filter);
+    expect(await screen.findByRole('link', { name: /^AAPL/ })).toBeVisible();
+    expect(filter).toHaveFocus();
+  });
+
+  it('says so when a symbol has no runs, and keeps the filter to change', async () => {
+    vi.mocked(api.listResearchRuns).mockImplementation(async (_before, symbol) => ({
+      items: symbol ? [] : [informationalRun],
+      next_cursor: null,
+    }));
+    renderAsOwner(<ResearchHistory />);
+    const filter = await screen.findByRole('searchbox', { name: 'Filter runs by symbol' });
+    await userEvent.type(filter, 'zz');
+    expect(await screen.findByText('No runs of a symbol starting with ZZ.')).toBeVisible();
+    expect(filter).toHaveFocus();
+  });
+
+  it('offers no filter when there is no history', async () => {
+    vi.mocked(api.listResearchRuns).mockResolvedValue({ items: [], next_cursor: null });
+    renderAsOwner(<ResearchHistory />);
+    await screen.findByText(/no previous research runs/i);
+    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
+  });
+
   it('recovers from a history request failure', async () => {
     vi.mocked(api.listResearchRuns)
       .mockRejectedValueOnce(new Error('History is temporarily unavailable.'))

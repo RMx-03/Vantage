@@ -472,6 +472,7 @@ class ResearchRunRepository:
         user_id: UUID,
         limit: int = 10,
         before: str | None = None,
+        symbol_prefix: str | None = None,
     ) -> ResearchRunPage:
         capped_limit = min(max(1, limit), 50)
         cursor_public_id: UUID | None = None
@@ -521,6 +522,12 @@ class ResearchRunRepository:
             )
             if cursor_filter is not None:
                 stmt = stmt.where(cursor_filter)
+            if symbol_prefix is not None:
+                stmt = stmt.where(
+                    ResearchRunRow.symbol.startswith(
+                        symbol_prefix.upper(), autoescape=True
+                    )
+                )
             stmt = stmt.order_by(
                 ResearchRunRow.created_at.desc(),
                 ResearchRunRow.id.desc(),

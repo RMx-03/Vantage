@@ -65,6 +65,18 @@ describe('research-runs API client', () => {
     );
   });
 
+  it('asks for one page of history, of one symbol when given', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => json({ items: [], next_cursor: null }));
+    await listResearchRuns();
+    await listResearchRuns('a=b', 'BRK.B');
+    expect(fetchSpy.mock.calls.map(([url]) => String(url).split('/api/v1')[1])).toEqual([
+      '/research-runs?limit=20',
+      '/research-runs?limit=20&before=a%3Db&symbol=BRK.B',
+    ]);
+  });
+
   it('uses a generic safe error when the response is not JSON', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response('gateway response', { status: 502, statusText: 'Bad Gateway' })
