@@ -438,26 +438,37 @@ class EdgarProvider:
             selected.append((row, accepted))
         selected.sort(key=lambda p: (p[1], p[0]["accessionNumber"]), reverse=True)
 
-        to_fetch = selected[:FORM4_FETCH_LIMIT]
-        if to_fetch:
-            with ThreadPoolExecutor(max_workers=4) as pool:
-                parsed = list(
+        # The SEC also lists the forms a company files as a shareholder of others.
+        own = {cik, FORMER_CIKS.get(cik), None}
+
+        def about_another(form: dict[str, Any] | None) -> bool:
+            return form is not None and form["issuer"] not in own
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+
+            def read(part: list[tuple[Row, datetime]]) -> list[dict[str, Any] | None]:
+                return list(
                     pool.map(
-                        lambda p: self._form4(p[0], cik, retrieved_at, deadline),
-                        to_fetch,
+                        lambda p: self._form4(p[0], cik, retrieved_at, deadline), part
                     )
                 )
-        else:
-            parsed = []
+
+            forms = read(selected[:FORM4_FETCH_LIMIT])
+            # shortcut: older forms are read only when a recent one is about another
+            # company; read them all if a company is found whose recent ten are its own.
+            if any(map(about_another, forms)):
+                forms += read(selected[FORM4_FETCH_LIMIT:])
 
         out: list[NewsItem] = []
         for index, (row, accepted) in enumerate(selected):
+            form = forms[index] if index < len(forms) else None
+            if about_another(form):
+                continue
             fields: dict[str, Any] | None = None
-            if index < FORM4_FETCH_LIMIT:
+            if form is not None and form["state"] == "parsed":
+                state, fields = "parsed", form
+            elif form is not None or index < FORM4_FETCH_LIMIT:
                 state = "unparsed"
-                result = parsed[index]
-                if result is not None and result.get("state") == "parsed":
-                    state, fields = "parsed", result
             else:
                 state = "not_fetched"
             owner = fields.get("owner") if fields else None
@@ -493,7 +504,8 @@ class EdgarProvider:
             return None
         key = f"form4:{accession}"
         cached = self._cache_get(key, filed)
-        if isinstance(cached, dict) and cached.get("state") == "parsed":
+        # Entries from before 2026-12-27 do not say whose shares the form is about.
+        if isinstance(cached, dict) and "issuer" in cached:
             return cached
         url = form4_url(cik, row)
         if url is None:
@@ -810,16 +822,18 @@ def _item(
 
 
 def _parse_form4(text: str) -> dict[str, Any]:
-    """Reduce a Form 4 document to owner, transaction code and direction."""
+    """Reduce a Form 4 document to issuer, owner, transaction code and direction."""
     try:
         root = ElementTree.fromstring(text)
     except (ElementTree.ParseError, DefusedXmlException, ValueError):
-        return {"state": "unparsed"}
+        return {"state": "unparsed", "issuer": None}
+    issuer = find_text(root, "issuer/issuerCik") or ""
+    about = {"issuer": int(issuer) if issuer.isdecimal() else None}
     transaction = root.find("nonDerivativeTable/nonDerivativeTransaction")
     if transaction is None:
         transaction = root.find("derivativeTable/derivativeTransaction")
     if transaction is None:
-        return {"state": "unparsed"}
+        return {"state": "unparsed", **about}
     code = find_text(transaction, "transactionCoding/transactionCode")
     flag = find_text(
         transaction, "transactionAmounts/transactionAcquiredDisposedCode/value"
@@ -829,8 +843,14 @@ def _parse_form4(text: str) -> dict[str, Any]:
         owner = " ".join(owner.split())[:_OWNER_MAX] or None
     direction = {"A": "acquired", "D": "disposed"}.get(flag or "")
     if code is None and owner is None:
-        return {"state": "unparsed"}
-    return {"state": "parsed", "owner": owner, "code": code, "direction": direction}
+        return {"state": "unparsed", **about}
+    return {
+        "state": "parsed",
+        **about,
+        "owner": owner,
+        "code": code,
+        "direction": direction,
+    }
 
 
 def find_text(node: Any, path: str) -> str | None:

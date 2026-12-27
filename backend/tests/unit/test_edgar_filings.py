@@ -534,3 +534,73 @@ def test_registry_returns_none_without_user_agent() -> None:
     settings = Settings(_env_file=None, SEC_USER_AGENT="")
 
     assert default_registry().build("filings", "edgar", settings) is None
+
+
+def issuer_mocks(*others: int) -> Mocks:
+    """Forms whose accession number ends in one of `others` are about Tesla's shares."""
+    mocks = Mocks()
+    folders = [f"00019591732600{n:04d}/" for n in others]
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if any(f in str(request.url) for f in folders):
+            return httpx.Response(200, text=FORM4.replace("0000320193", "0001318605"))
+        return httpx.Response(200, text=FORM4)
+
+    mocks.form4.mock(side_effect=respond)
+    return mocks
+
+
+@respx.mock
+def test_forms_about_another_companys_shares_are_left_out() -> None:
+    # 2 is among the ten newest; 11 is older, and is read only because 2 was found.
+    mocks = issuer_mocks(2, 11)
+
+    snapshot = fetch(make_provider())
+
+    assert snapshot.insider_filing_count == 10
+    assert len(insiders_of(snapshot)) == 10
+    assert "sec-0001959173-26-000002" not in by_id(snapshot)
+    assert "sec-0001959173-26-000011" not in by_id(snapshot)
+    assert len(mocks.form4.calls) == 12
+
+
+@respx.mock
+def test_an_unreadable_older_form_still_counts_as_not_fetched() -> None:
+    mocks = issuer_mocks(2)
+    answer = mocks.form4.side_effect
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if "000195917326000011/" in str(request.url):
+            return httpx.Response(500)
+        return answer(request)
+
+    mocks.form4.mock(side_effect=respond)
+
+    snapshot = fetch(make_provider())
+
+    assert snapshot.insider_filing_count == 11
+    item = by_id(snapshot)["sec-0001959173-26-000011"]
+    assert item.details.parse_state == "not_fetched"
+
+
+@respx.mock
+def test_a_form_without_a_transaction_is_left_out_by_its_issuer() -> None:
+    mocks = Mocks()
+    holding = (
+        "<ownershipDocument><issuer><issuerCik>0001318605</issuerCik></issuer>"
+        "</ownershipDocument>"
+    )
+    mocks.form4.mock(return_value=httpx.Response(200, text=holding))
+
+    assert fetch(make_provider()).insider_filing_count == 0
+
+
+@respx.mock
+def test_a_form_cached_before_issuers_were_kept_is_read_again() -> None:
+    issuer_mocks(2)
+    cache = InMemoryProviderCache()
+    old = {"state": "parsed", "owner": "Fund", "code": "S", "direction": "disposed"}
+    key, filed = "form4:0001959173-26-000002", date(2026, 11, 4)
+    cache.put("edgar", key, filed, old, RETRIEVED, immutable=True)
+
+    assert "sec-0001959173-26-000002" not in by_id(fetch(make_provider(cache)))
