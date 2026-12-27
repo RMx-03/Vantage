@@ -366,3 +366,73 @@ def test_the_page_leaves_sec_requests_for_a_run() -> None:
     shared.acquire()
     with pytest.raises(ProviderHttpError):
         shared.acquire()
+
+
+# ---------------------------------------------------------- the watchlist's filings
+
+
+@respx.mock
+def test_each_followed_company_has_its_newest_filing() -> None:
+    mock_sec([("a-1", "10-Q", date(2026, 11, 2), ""), ("a-2", "8-K", TODAY, "2.02")])
+
+    result = make_provider().fetch_last_filings(["MSFT", "SPY"], NOW)
+
+    msft, fund = result.items
+    assert msft.filing is not None
+    assert (msft.symbol, msft.filing.form, msft.filing.filed) == ("MSFT", "8-K", TODAY)
+    assert msft.filing.url == f"{ARCHIVE}{MSFT}/a2/a-2-index.htm"
+    # The SEC has no filer called SPY in this list: known to be empty, not unread.
+    assert (fund.symbol, fund.filing) == ("SPY", None)
+    assert result.not_loaded == []
+
+
+@respx.mock
+def test_last_filings_are_read_again_after_an_hour() -> None:
+    cache = InMemoryProviderCache()
+    provider = make_provider(cache)
+    mock_sec([])
+    assert provider.fetch_last_filings(["MSFT"], NOW).items[0].filing is None
+    mock_sec([("a-1", "8-K", TODAY, "")])
+
+    soon = provider.fetch_last_filings(["MSFT"], NOW + timedelta(minutes=59))
+    later = provider.fetch_last_filings(["MSFT"], NOW + timedelta(minutes=61))
+
+    assert soon.items[0].filing is None
+    assert later.items[0].filing is not None
+
+
+@respx.mock
+def test_reading_last_filings_does_not_hide_later_ones_from_a_run() -> None:
+    provider = make_provider(InMemoryProviderCache())
+    mock_sec([])
+    provider.fetch_last_filings(["MSFT"], NOW)
+    mock_sec([("a-1", "8-K", TODAY, "")])
+
+    later = NOW + timedelta(hours=8)
+
+    assert len(provider.fetch_filing_evidence("MSFT", later, later, 30).items) == 1
+
+
+@respx.mock
+def test_a_company_the_sec_did_not_answer_for_is_named() -> None:
+    mock_sec([("a-1", "8-K", TODAY, "")])
+    respx.get(SUBMISSIONS_URL.format(cik=XOM)).mock(return_value=httpx.Response(500))
+    cache = InMemoryProviderCache()
+
+    result = make_provider(cache).fetch_last_filings(["MSFT", "XOM"], NOW)
+
+    assert [i.symbol for i in result.items] == ["MSFT"]
+    assert result.not_loaded == ["XOM"]
+
+    mock_sec([("a-1", "8-K", TODAY, "")])
+    assert make_provider(cache).fetch_last_filings(["XOM"], NOW).not_loaded == []
+
+
+@respx.mock
+def test_last_filings_take_at_most_half_the_sec_requests() -> None:
+    mock_sec([("a-1", "8-K", TODAY, "")])
+    provider = make_provider(form4_limiter=RateLimiter(1, 1000.0, max_wait_seconds=0))
+
+    result = provider.fetch_last_filings(["MSFT", "XOM"], NOW)
+
+    assert (len(result.items), len(result.not_loaded)) == (1, 1)

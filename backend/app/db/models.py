@@ -342,3 +342,20 @@ class ExperimentRow(Base):
         ForeignKey("vantage_app.experiments.public_id", ondelete="SET NULL"),
         nullable=True,
     )
+
+
+class WatchlistSymbolRow(Base):
+    """One company a user follows (ADR-0011)."""
+
+    __tablename__ = "watchlist_symbols"
+    __table_args__ = {"schema": "vantage_app"}
+
+    user_id: Mapped[UUID] = mapped_column(
+        postgresql.UUID(as_uuid=True),
+        ForeignKey("vantage_auth.users.public_id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    symbol: Mapped[str] = mapped_column(Text, primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )

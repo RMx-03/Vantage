@@ -48,6 +48,7 @@ def vantage_error_response(
             "EXPERIMENT_QUOTA_REACHED",
             "EXPERIMENT_STORAGE_FULL",
             "EXPERIMENT_NOT_REPLAYABLE",
+            "WATCHLIST_FULL",
         }:
             status_code = status.HTTP_409_CONFLICT
         elif exc.code in {

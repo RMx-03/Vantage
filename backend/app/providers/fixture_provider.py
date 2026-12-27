@@ -35,6 +35,7 @@ from app.domain.research import (
     NewsItem,
     NewsSnapshot,
 )
+from app.domain.watchlist import LastFiling, WatchedFiling, WatchlistFilings
 from app.providers.contracts import (
     FilingsProvider,
     FundamentalsProvider,
@@ -344,6 +345,24 @@ class FixtureProvider(
                 )
                 for index, rec in enumerate(_load("company.json")["filings"])
             ],
+        )
+
+    def fetch_last_filings(self, symbols: list[str], now: datetime) -> WatchlistFilings:
+        return WatchlistFilings(
+            provider=self.name,
+            retrieved_at=now.astimezone(UTC),
+            items=[
+                WatchedFiling(
+                    symbol=symbol,
+                    filing=LastFiling.model_validate(
+                        self.fetch_filings(symbol, now)
+                        .items[0]
+                        .model_dump(exclude={"item_codes"})
+                    ),
+                )
+                for symbol in symbols
+            ],
+            not_loaded=[],
         )
 
     def fetch_insiders(self, symbol: str, now: datetime) -> CompanyInsiders:
