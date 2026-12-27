@@ -74,6 +74,15 @@ The other routes read one company's public data live and save no run. They need 
 - `GET /api/v1/companies/{symbol}/filings` returns the 8-K, 10-Q and 10-K filings of the last 12 months
 - `GET /api/v1/companies/{symbol}/insiders` returns the share lines of the company's Form 4s of the last 90 days. A view downloads at most 40 forms; `filings_not_loaded` counts the rest, which later views load
 
+### Watchlist — `/api/v1/watchlist`
+
+One list of followed companies per user, up to 50. All routes require a verified email. Only the symbols are stored; prices and filings are read live. A symbol is sent in the request body, never in the address, so request logs do not show what a user follows.
+
+- `GET /api/v1/watchlist` returns the user's symbols
+- `POST /api/v1/watchlist` adds the `symbol` in the body, and `POST /api/v1/watchlist/remove` removes it. Repeating either changes nothing. A full list answers 409 `WATCHLIST_FULL`
+- `GET /api/v1/watchlist/prices` returns each symbol's close and its 1, 5 and 20-session returns, all at the same session, with the 20-session difference from SPY
+- `GET /api/v1/watchlist/filings` returns each company's newest 8-K, 10-Q or 10-K of the last year, kept for an hour. `not_loaded` names the symbols the SEC did not answer for in time; a later request loads them
+
 ### Research simulations — `/api/v1/experiments`
 
 Off by default. Every route returns `404` until `RESEARCH_WORKBENCH_ENABLED=true`, so the feature can be switched off again without touching saved data. ADR-0008 sets the boundary: long-only, unlevered simulations of three fixed templates (`buy_and_hold`, `sma_crossover`, `momentum_top_k`) over at most 50 symbols and a benchmark ETF, end of day, at most ten years.

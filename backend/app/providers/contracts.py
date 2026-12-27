@@ -15,6 +15,7 @@ from app.domain.research import (
     PriceCrossCheckSnapshot,
     ResearchMetric,
 )
+from app.domain.watchlist import WatchlistFilings
 
 
 @runtime_checkable
@@ -37,7 +38,7 @@ class HistoryProvider(Protocol):
 
 @runtime_checkable
 class CompanyDataProvider(Protocol):
-    """What the company page reads from the SEC (ADR-0010)."""
+    """What the company page and the watchlist read from the SEC (ADR-0010, 0011)."""
 
     name: str
 
@@ -46,6 +47,10 @@ class CompanyDataProvider(Protocol):
     def fetch_filings(self, symbol: str, now: datetime) -> CompanyFilings: ...
 
     def fetch_insiders(self, symbol: str, now: datetime) -> CompanyInsiders: ...
+
+    def fetch_last_filings(
+        self, symbols: list[str], now: datetime
+    ) -> WatchlistFilings: ...
 
 
 class MarketDataProvider(Protocol):

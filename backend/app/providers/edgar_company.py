@@ -1,4 +1,4 @@
-"""SEC EDGAR data for the company page: financials, filings and insider lines.
+"""SEC EDGAR data for the company page and the watchlist.
 
 Research runs do not use this module. It shares their revenue and net income rules, so
 the page and a run never disagree about a year.
@@ -27,6 +27,7 @@ from app.domain.company import (
     QuarterFigures,
 )
 from app.domain.errors import VantageError
+from app.domain.watchlist import LastFiling, WatchedFiling, WatchlistFilings
 from app.providers.cache import ProviderCache
 from app.providers.edgar import (
     ANNUAL_FORMS,
@@ -74,6 +75,7 @@ INSIDER_BUDGET_SECONDS = 12.0
 # Half of the SEC requests a second, so a page view cannot starve a research run.
 FORM4_LIMITER = RateLimiter(4, 1.0, max_wait_seconds=INSIDER_BUDGET_SECONDS)
 MARKET_TRADES = ("P", "S")
+LAST_FILINGS_KEPT = timedelta(hours=1)
 
 YEARS_SHOWN = 5
 QUARTER_FORMS = ("10-Q", "10-Q/A")
@@ -254,6 +256,56 @@ class EdgarCompanyProvider(EdgarProvider):
             filings_total=len(filings) - others,
             filings_without_share_lines=sum(not d["lines"] for _, _, d in loaded),
             filings_not_loaded=len(filings) - others - len(loaded),
+        )
+
+    def fetch_last_filings(self, symbols: list[str], now: datetime) -> WatchlistFilings:
+        """The newest filing of each company, read at most once an hour."""
+        now, today = now.astimezone(UTC), now.astimezone(_NY).date()
+        try:
+            deadline = self._http.deadline(INSIDER_BUDGET_SECONDS)
+            tickers = self._ticker_map(today, now, deadline)
+        except ProviderHttpError as err:
+            raise fail(ERROR_CODE, MESSAGES, err) from None
+
+        def read(symbol: str) -> WatchedFiling | None:
+            entry = tickers.get(symbol.replace(".", "-"))
+            if entry is None:
+                return WatchedFiling(symbol=symbol, filing=None)
+            key = f"last-filing:v1:{entry[0]}"
+            kept = self._cache_get(key, today)
+            if (
+                not isinstance(kept, dict)
+                or now - datetime.fromisoformat(kept["read_at"]) > LAST_FILINGS_KEPT
+            ):
+                try:
+                    self._form4_limiter.acquire(deadline - self._http.deadline(0))
+                    rows = self._filing_rows(entry[0], today, deadline)
+                except ProviderHttpError:
+                    return None
+                since = today - timedelta(days=FILINGS_DAYS)
+                newest = next(iter(_since(rows, FILING_FORMS, since)), None)
+                kept = {"read_at": now.isoformat(), "filing": None}
+                if newest is not None:
+                    cik, row = newest
+                    kept["filing"] = {
+                        "form": row["form"],
+                        "filed": row["filingDate"],
+                        "url": index_url(cik, row["accessionNumber"]),
+                    }
+                self._cache_put(key, today, kept, now)
+            filing = kept["filing"]
+            return WatchedFiling(
+                symbol=symbol,
+                filing=LastFiling.model_validate(filing) if filing else None,
+            )
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            answers = list(pool.map(read, symbols))
+        return WatchlistFilings(
+            provider=self.name,
+            retrieved_at=now,
+            items=[a for a in answers if a is not None],
+            not_loaded=[s for s, a in zip(symbols, answers, strict=True) if a is None],
         )
 
     def _download_form4(
