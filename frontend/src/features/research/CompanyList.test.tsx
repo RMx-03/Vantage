@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { keepListPlace } from '../../lib/tabState';
 import { ApiError } from '../../api/researchRuns';
@@ -22,16 +22,20 @@ const COMPANIES = [
 const answer = (companies: unknown = COMPANIES) =>
   vi.mocked(listCompanies).mockResolvedValue({ updated: '2026-12-24', companies } as Awaited<ReturnType<typeof listCompanies>>);
 
+const Address = () => <i data-testid="address">{useLocation().pathname}</i>;
+const address = () => screen.getByTestId('address').textContent;
+
 function list(ownerId = 'user-a', client = new QueryClient({ defaultOptions: { queries: { retry: false } } }), size: ListSize = 'half') {
-  const onPick = vi.fn();
+  const onOpened = vi.fn();
   const view = render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <CompanyList ownerId={ownerId} onPick={onPick} size={size} />
+        <CompanyList ownerId={ownerId} onOpened={onOpened} size={size} />
+        <Address />
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  return { onPick, client, ...view };
+  return { onOpened, client, ...view };
 }
 const tickers = () => screen.getAllByRole('rowheader').map((h) => h.textContent);
 const filter = () => screen.getByRole('searchbox', { name: 'Filter companies' });
@@ -45,7 +49,7 @@ describe('CompanyList', () => {
 
   it('lists each company with its basic details, the source and the date', async () => {
     list();
-    const row = (await screen.findByRole('button', { name: 'AAPL' })).closest('tr')!;
+    const row = (await screen.findByRole('link', { name: 'AAPL' })).closest('tr')!;
     expect(within(row).getAllByRole('cell').map((c) => c.textContent)).toEqual([
       'Apple Inc.Nasdaq · Electronic Computers',
       'Nasdaq',
@@ -75,7 +79,7 @@ describe('CompanyList', () => {
 
   it('shows a dash for a missing detail', async () => {
     list();
-    const row = (await screen.findByRole('button', { name: 'NEWC' })).closest('tr')!;
+    const row = (await screen.findByRole('link', { name: 'NEWC' })).closest('tr')!;
     expect(within(row).getAllByRole('cell').map((c) => c.textContent)).toEqual([
       'New CoNYSE',
       'NYSE',
@@ -84,12 +88,13 @@ describe('CompanyList', () => {
     ]);
   });
 
-  it('puts a clicked company in the search box, once per click', async () => {
-    const { onPick } = list();
-    await userEvent.click(await screen.findByRole('button', { name: 'JPM' }));
-    expect(onPick.mock.calls).toEqual([['JPM']]);
+  it('opens a company’s page from its link or anywhere in its row', async () => {
+    const { onOpened } = list();
+    await userEvent.click(await screen.findByRole('link', { name: 'JPM' }));
+    expect(address()).toBe('/app/research/companies/JPM');
     await userEvent.click(screen.getByText('Apple Inc.'));
-    expect(onPick.mock.calls).toEqual([['JPM'], ['AAPL']]);
+    expect(address()).toBe('/app/research/companies/AAPL');
+    expect(onOpened).toHaveBeenCalledTimes(2);
   });
 
   it.each([
@@ -104,14 +109,14 @@ describe('CompanyList', () => {
     expect(tickers()).toEqual(expected);
   });
 
-  it('finds a company by another ticker, and picks the one that was typed', async () => {
-    const { onPick } = list();
+  it('finds a company by another ticker, and opens the one that was typed', async () => {
+    list();
     await screen.findByRole('table');
     await userEvent.type(filter(), 'GOOG');
     expect(tickers()).toEqual(['GOOG']);
     expect(screen.getByText('also GOOGL, GOOGM')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'GOOG' }));
-    expect(onPick).toHaveBeenCalledWith('GOOG');
+    await userEvent.click(screen.getByRole('link', { name: 'GOOG' }));
+    expect(address()).toBe('/app/research/companies/GOOG');
     expect(screen.getByRole('status')).toHaveTextContent('1 of 6 companies');
     await userEvent.clear(filter());
     await userEvent.type(filter(), 'alphabet');
@@ -132,7 +137,7 @@ describe('CompanyList', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('The company list could not be loaded.');
     answer();
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByRole('button', { name: 'AAPL' })).toBeVisible();
+    expect(await screen.findByRole('link', { name: 'AAPL' })).toBeVisible();
   });
 
   it('says when no list has been stored yet, without an error', async () => {

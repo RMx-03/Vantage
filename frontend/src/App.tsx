@@ -39,6 +39,7 @@ export default function App() {
               <Route path="research" element={<ResearchWorkspace />} />
               <Route path="research/symbols" element={<ResearchWorkspace />} />
               <Route path="research/companies" element={<ResearchWorkspace />} />
+              <Route path="research/companies/:symbol" element={<ResearchWorkspace />} />
               <Route path="research/:runId" element={<ResearchWorkspace />} />
               {workbenchEnabled() && (
                 <>

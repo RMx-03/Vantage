@@ -4,6 +4,7 @@ import { msReviewRunV3, msftInformationalRunV3 } from '../src/test/fixtures';
 import type { ResearchRun } from '../src/types/research';
 import { msftPriceWindowFixture, priceWindowFixture } from '../src/test/priceBars';
 import { toSymbols } from '../src/test/symbols';
+import { companyParts } from '../src/test/companyFixtures';
 import { mockAuth } from './authMocks';
 
 // Runs only in the `report-modes` project: a dev server on :5174 with the flag on.
@@ -717,6 +718,51 @@ async function installFullHome(page: Page, symbolCount = 37) {
   );
 }
 
+/** Every part of any company's page. */
+const mockCompany = (page: Page) =>
+  page.route('**/api/v1/companies/*/*', (route) => {
+    const [symbol, part] = new URL(route.request().url()).pathname.split('/').slice(-2);
+    return route.fulfill({ json: { ...companyParts()[part as keyof ReturnType<typeof companyParts>], symbol } });
+  });
+
+test.describe('Company page (report-modes flag on)', () => {
+  for (const [width, height] of [
+    [1440, 900],
+    [1280, 700],
+    [390, 844],
+  ]) {
+    test(`${width} × ${height}: from the list to the company to a run, with no sideways scroll`, async ({ page }, info) => {
+      await page.setViewportSize({ width, height });
+      await installMocks(page);
+      await mockCompany(page);
+      await page.route('**/api/v1/companies', (route) =>
+        route.fulfill({ json: { updated: '2026-12-24', companies: [['MS', 'Morgan Stanley', 'NYSE', 'Security Brokers, Dealers & Flotation Companies', 'NY', []]] } }),
+      );
+      await page.goto('/app/research');
+      await companies(page).getByRole('link', { name: 'MS', exact: true }).click({ timeout: 15_000 });
+      await expect(page.getByRole('heading', { level: 1, name: 'MS Morgan Stanley' })).toBeVisible();
+      const financials = page.getByRole('region', { name: 'Financials' });
+      const insiders = page.getByRole('region', { name: 'Insider filings' });
+      await expect(financials.getByRole('row', { name: /^Revenue/ })).toBeVisible();
+      await expect(insiders.getByRole('row', { name: /Hood Amy E/ }).first()).toBeVisible();
+      await expect(page.getByRole('region', { name: 'Filings', exact: true }).getByRole('link').first()).toBeVisible();
+      await expect(page.getByRole('img', { name: /^Change in MS and SPY/ })).toBeVisible();
+      await financials.scrollIntoViewIfNeeded();
+      // A phone starts at the newest year, with the names of the lines still in view.
+      await expect(financials.getByRole('cell', { name: '$252.0B' }).first()).toBeInViewport({ ratio: 1 });
+      await expect(financials.getByRole('rowheader', { name: 'Revenue' })).toBeInViewport({ ratio: 1 });
+      const fit = await measureFit(page);
+      expect(fit.horizontal.filter((el) => !el.startsWith('Financials group')), 'nothing else scrolls sideways').toEqual([]);
+      await info.attach('company', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
+
+      await page.getByRole('button', { name: 'Run research' }).click();
+      await expect(page).toHaveURL(new RegExp(`/app/research/${msReviewRunV3.run_id}$`));
+      await pathLink(page, 'MS').click();
+      await expect(page).toHaveURL(/\/app\/research\/companies\/MS$/);
+    });
+  }
+});
+
 test.describe('Company list on the research home (report-modes flag on)', () => {
   for (const [width, height] of [
     [1440, 900],
@@ -728,7 +774,7 @@ test.describe('Company list on the research home (report-modes flag on)', () => 
       await page.setViewportSize({ width, height });
       await installFullHome(page);
       await page.goto('/app/research');
-      await expect(companies(page).getByRole('button', { name: 'TAA', exact: true })).toBeVisible({ timeout: 15_000 });
+      await expect(companies(page).getByRole('link', { name: 'TAA', exact: true })).toBeVisible({ timeout: 15_000 });
       await expect(symbols(page).getByRole('link', { name: 'MSFT', exact: true })).toBeVisible();
 
       const fit = await measureFit(page);
@@ -744,7 +790,7 @@ test.describe('Company list on the research home (report-modes flag on)', () => 
       const bar = await page.getByLabel('Ticker or company').boundingBox();
       await companies(page).getByRole('row').nth(5).hover();
       await page.mouse.wheel(0, 900);
-      await expect(companies(page).getByRole('button', { name: 'TAA', exact: true })).not.toBeInViewport();
+      await expect(companies(page).getByRole('link', { name: 'TAA', exact: true })).not.toBeInViewport();
       await expect(companies(page).getByRole('columnheader', { name: 'Ticker' })).toBeInViewport();
       await symbols(page).getByRole('row').nth(3).hover();
       await page.mouse.wheel(0, 5000);
@@ -758,7 +804,7 @@ test.describe('Company list on the research home (report-modes flag on)', () => 
     await page.setViewportSize({ width: 1440, height: 900 });
     await installFullHome(page, 3);
     await page.goto('/app/research');
-    await expect(companies(page).getByRole('button', { name: 'TAA', exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(companies(page).getByRole('link', { name: 'TAA', exact: true })).toBeVisible({ timeout: 15_000 });
     expect(await rowsInView(symbols(page))).toBe(3);
     expect(await heightOf(symbols(page))).toBeLessThan((await heightOf(companies(page))) / 2);
     await expect(page.getByText(/Source: SEC/)).toBeInViewport({ ratio: 1 });
@@ -773,7 +819,7 @@ test.describe('Company list on the research home (report-modes flag on)', () => 
         : route.fallback(),
     );
     await page.goto('/app/research');
-    await expect(companies(page).getByRole('button', { name: 'TAA', exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(companies(page).getByRole('link', { name: 'TAA', exact: true })).toBeVisible({ timeout: 15_000 });
     await page.getByLabel('Ticker or company').fill('MS');
     await page.getByLabel('Ticker or company').press('Enter');
     await expect(page.getByText('Failed to complete research run')).toBeVisible();
@@ -786,19 +832,19 @@ test.describe('Company list on the research home (report-modes flag on)', () => 
     await page.setViewportSize({ width: 1280, height: 420 });
     await installFullHome(page);
     await page.goto('/app/research');
-    await expect(companies(page).getByRole('button', { name: 'TAA', exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(companies(page).getByRole('link', { name: 'TAA', exact: true })).toBeVisible({ timeout: 15_000 });
     await page.getByText(/Source: SEC/).scrollIntoViewIfNeeded();
     await expect(page.getByText(/Source: SEC/)).toBeInViewport({ ratio: 1 });
     expect(await rowsInView(companies(page))).toBeGreaterThanOrEqual(3);
   });
 
-  test('a company fills the search box without starting a run, and the list comes back as it was left', async ({ page }) => {
+  test('a company opens its page without starting a run, and the list comes back as it was left', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await installFullHome(page);
+    await mockCompany(page);
     const posts: string[] = [];
     page.on('request', (r) => r.method() === 'POST' && r.url().includes('research-runs') && posts.push(r.url()));
     await page.goto('/app/research');
-    const box = page.getByLabel('Ticker or company');
     await companies(page).getByRole('searchbox').fill('bank');
     await companies(page).getByRole('row').nth(3).hover();
     await page.mouse.wheel(0, 700);
@@ -806,18 +852,13 @@ test.describe('Company list on the research home (report-modes flag on)', () => 
     await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBe(700);
 
     const row = companies(page).getByRole('row', { name: /Company 40 / });
+    await row.scrollIntoViewIfNeeded();
+    const left = await scroller.evaluate((el) => el.scrollTop);
     await row.getByRole('cell').first().click();
-    await expect(box).toHaveValue('TOB');
-    await expect(box).toBeFocused();
-    await expect(page).toHaveURL(/\/app\/research$/);
+    await expect(page).toHaveURL(/\/app\/research\/companies\/TOB$/);
+    await expect(page.getByRole('heading', { level: 1, name: /^TOB Company 40 / })).toBeVisible();
     expect(posts).toEqual([]);
 
-    // The click may have scrolled its row into view first.
-    const left = await scroller.evaluate((el) => el.scrollTop);
-    expect(left).toBeGreaterThanOrEqual(700);
-    await symbols(page).getByRole('link', { name: 'MSFT', exact: true }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'MSFT', exact: true })).toBeVisible({ timeout: 15_000 });
-    await expect(companies(page)).toHaveCount(0);
     await page.goBack();
     await expect(companies(page).getByRole('searchbox')).toHaveValue('bank');
     await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBe(left);
@@ -833,7 +874,7 @@ test.describe('Company list on the research home (report-modes flag on)', () => 
     await page.unroute('**/api/v1/companies');
     await installFullHome(page);
     await companies(page).getByRole('button', { name: 'Try again' }).click();
-    await expect(companies(page).getByRole('button', { name: 'TAA', exact: true })).toBeVisible();
+    await expect(companies(page).getByRole('link', { name: 'TAA', exact: true })).toBeVisible();
   });
 });
 
@@ -854,7 +895,7 @@ test.describe('Every symbol and the search box (report-modes flag on)', () => {
         expect(fit.horizontal, 'nothing scrolls sideways').toEqual([]);
         expect(await box.boundingBox(), 'the search box does not move').toEqual(before);
       };
-      await expect(companies(page).getByRole('button', { name: 'TAA', exact: true })).toBeVisible({ timeout: 15_000 });
+      await expect(companies(page).getByRole('link', { name: 'TAA', exact: true })).toBeVisible({ timeout: 15_000 });
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       const before = await box.boundingBox();
       await symbols(page).getByRole('button', { name: 'Symbol' }).click();
@@ -928,7 +969,7 @@ test.describe('Every symbol and the search box (report-modes flag on)', () => {
       const posts: string[] = [];
       page.on('request', (r) => r.method() === 'POST' && r.url().includes('research-runs') && posts.push(r.url()));
       await page.goto('/app/research');
-      await expect(companies(page).getByRole('button', { name: 'TAA', exact: true })).toBeVisible({ timeout: 15_000 });
+      await expect(companies(page).getByRole('link', { name: 'TAA', exact: true })).toBeVisible({ timeout: 15_000 });
       await page.keyboard.press('/');
       const box = page.getByLabel('Ticker or company');
       await expect(box).toBeFocused();

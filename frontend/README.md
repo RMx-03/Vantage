@@ -65,6 +65,7 @@ Results use only the backend contract states: `informational`, `review`, `insuff
 | `/app/research` | Research home: search, every symbol you have researched and the company list, each with a filter and its own scroll |
 | `/app/research/symbols` | The same page with your symbols at full size |
 | `/app/research/companies` | The same page with the company list at full size |
+| `/app/research/companies/:symbol` | One company, read live and never saved: price against SPY, the latest quarter, five years of financials, filings and insider filings; **Run research** starts a run |
 | `/app/research/:runId` | A specific run — shareable |
 | `/app/workbench` | Your experiments: open, pick to compare, or start a new one (flag only) |
 | `/app/workbench/new` | Experiment form with a live plan (flag only) |

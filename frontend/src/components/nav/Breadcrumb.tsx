@@ -12,7 +12,7 @@ export default function Breadcrumb({
   action,
 }: {
   path?: { label: string; to: string; onClick?: () => void }[];
-  current: string;
+  current: ReactNode;
   action?: ReactNode;
 }) {
   const navigate = useNavigate();

@@ -110,6 +110,7 @@ function renderWorkspace({ route = '/app/research' }: { route?: string; path?: s
         <Route path="/app/research" element={<ResearchWorkspace />} />
         <Route path="/app/research/symbols" element={<ResearchWorkspace />} />
         <Route path="/app/research/companies" element={<ResearchWorkspace />} />
+        <Route path="/app/research/companies/:symbol" element={<ResearchWorkspace />} />
         <Route path="/app/research/:runId" element={<ResearchWorkspace />} />
       </Routes>
     </QueryClientProvider>
@@ -893,6 +894,8 @@ describe('ResearchWorkspace report modes flag', () => {
     await userEvent.tab();
     expect(screen.getByRole('link', { name: 'Research' })).toHaveFocus();
     await userEvent.tab();
+    expect(screen.getByRole('link', { name: 'MSFT' })).toHaveFocus();
+    await userEvent.tab();
     expect(screen.getByRole('link', { name: 'New research' })).toHaveFocus();
     await userEvent.tab();
     expect(screen.getByLabelText('Ticker or company')).toHaveFocus();
@@ -903,7 +906,7 @@ describe('ResearchWorkspace report modes flag', () => {
     openRun();
     const path = screen.getByRole('navigation', { name: 'Breadcrumb' });
     expect(within(path).getByText('Run')).toHaveAttribute('aria-current', 'page');
-    expect(await within(path).findByText(`MS · ${formatUtcDate(msReviewRunV3.as_of!)}`)).toBeInTheDocument();
+    await waitFor(() => expect(path).toHaveTextContent(`Research›MS · ${formatUtcDate(msReviewRunV3.as_of!)}`));
     await userEvent.click(within(path).getByRole('link', { name: 'Research' }));
     expect(await screen.findByRole('heading', { name: 'Your symbols' })).toBeInTheDocument();
     expect(within(path).queryByRole('link')).toBeNull();
@@ -937,6 +940,43 @@ describe('ResearchWorkspace report modes flag', () => {
     expect(await screen.findByRole('heading', { name: 'Your symbols' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
     expect(document.body).not.toHaveFocus();
+  });
+
+  it('leads from the symbol in a report’s path to the company, and from there to a run', async () => {
+    vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
+    vi.mocked(api.listSymbols).mockResolvedValue(toSymbols([msReviewRunV3]));
+    openRun();
+    const path = screen.getByRole('navigation', { name: 'Breadcrumb' });
+    await userEvent.click(await within(path).findByRole('link', { name: 'MS' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'MS' })).toBeInTheDocument();
+    expect(path).toHaveTextContent('Research›Companies›MS');
+    expect(document.body).not.toHaveFocus();
+    // The page has its own Run research, so the search bar steps aside.
+    expect(screen.queryByLabelText('Ticker or company')).toBeNull();
+    expect(screen.getByRole('link', { name: /review/ })).toHaveAttribute('href', `/app/research/${msReviewRunV3.run_id}`);
+
+    vi.mocked(api.createResearchRun).mockRejectedValueOnce(new Error('connection reset'));
+    await userEvent.click(screen.getByRole('button', { name: 'Run research' }));
+    expect(await screen.findByText('Failed to complete research run')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Price' })).toBeInTheDocument();
+
+    vi.mocked(api.createResearchRun).mockResolvedValueOnce(msftInformationalRunV3);
+    vi.mocked(api.getResearchRun).mockResolvedValue(msftInformationalRunV3);
+    await userEvent.click(screen.getByRole('button', { name: 'Run research' }));
+    expect(api.createResearchRun).toHaveBeenLastCalledWith('MS');
+    expect(await screen.findByRole('region', { name: 'Metrics' })).toBeInTheDocument();
+  });
+
+  it('opens a company by its address in any case, and refuses one that is no ticker', async () => {
+    vi.stubEnv('VITE_RESEARCH_REPORT_MODES_ENABLED', 'true');
+    writeSession('last-research-path', 'user-a', `/app/research/${msReviewRunV3.run_id}`);
+    const { unmount } = renderWorkspace({ route: '/app/research/companies/nvda' });
+    expect(await screen.findByText('You have not researched NVDA yet')).toBeInTheDocument();
+    expect(api.getResearchRun).not.toHaveBeenCalled();
+    unmount();
+    renderWorkspace({ route: '/app/research/companies/not-a-ticker' });
+    expect(screen.getByText('This address does not hold a US ticker.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Run research' })).toBeNull();
   });
 
   it('fills and focuses the search from an example symbol, without starting a run', async () => {
