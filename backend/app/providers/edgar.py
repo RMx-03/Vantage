@@ -9,8 +9,9 @@ fields. It never holds a raw document.
 import math
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -44,15 +45,18 @@ SUBMISSIONS_KEEP_DAYS = 400
 
 REVENUE_CONCEPTS = (
     "Revenues",
+    # Banks' net revenue; MS, GS and WFC stopped tagging Revenues years ago.
+    "RevenuesNetOfInterestExpense",
     "RevenueFromContractWithCustomerExcludingAssessedTax",
     "SalesRevenueNet",
     "RevenueFromContractWithCustomerIncludingAssessedTax",
-    # Banks' net revenue; MS, GS and WFC stopped tagging Revenues years ago.
-    "RevenuesNetOfInterestExpense",
 )
 # A bank's revenue, when it states both. Its other revenue concepts often hold only the
 # fees: Huntington's $1.6B of $8.2B.
 BANK_REVENUE_CONCEPTS = ("InterestIncomeExpenseNet", "NoninterestIncome")
+# Rent is not a contract with a customer, so a landlord's contract revenue can be only
+# its fees: Camden Property's $13M beside $1.6B of rent.
+RENT_CONCEPT = "OperatingLeaseLeaseIncome"
 NET_INCOME_CONCEPT = "NetIncomeLoss"
 # About 1 in 12 large companies (Ford, Broadcom, Mastercard) states only the profit
 # that includes the part owed to outside shareholders of its subsidiaries.
@@ -277,7 +281,7 @@ class EdgarProvider:
         reduced = {
             "name": _text(payload.get("name")),
             "sic": _text(payload.get("sic")),
-            "filings": _reduce_rows(payload, cutoff_date),
+            "filings": reduce_rows(payload, cutoff_date),
         }
         self._cache_put(key, cutoff_date, reduced, retrieved_at)
         return reduced
@@ -337,25 +341,13 @@ class EdgarProvider:
     def _company_facts(
         self, cik: int, valid_for: date, retrieved_at: datetime, deadline: float
     ) -> dict[str, list[dict[str, Any]]] | None:
-        key = f"companyfacts:v4:{cik}"  # v4: adds the parts of bank revenue
+        key = f"companyfacts:v5:{cik}"  # v5: adds rent
         cached = self._cache_get(key, valid_for)
         if isinstance(cached, dict):
             return cached
         found = False
         reduced: dict[str, list[dict[str, Any]]] = {}
-        for registration in (cik, FORMER_CIKS.get(cik)):
-            if registration is None:
-                continue
-            try:
-                payload = self._http.get_json(
-                    COMPANYFACTS_URL.format(cik=registration), deadline=deadline
-                )
-            except ProviderHttpError as err:
-                if err.kind == "not_found":
-                    continue
-                raise
-            if not isinstance(payload, dict):
-                raise ProviderHttpError("malformed")
+        for _, payload in self._registrations(cik, COMPANYFACTS_URL, deadline):
             found = True
             for concept, rows in _reduce_facts(payload).items():
                 reduced.setdefault(concept, []).extend(rows)
@@ -363,6 +355,25 @@ class EdgarProvider:
             return None
         self._cache_put(key, valid_for, reduced, retrieved_at)
         return reduced
+
+    def _registrations(
+        self, cik: int, url: str, deadline: float
+    ) -> Iterator[tuple[int, dict[str, Any]]]:
+        """The company's SEC record, then that of its former registration, if any."""
+        for registration in (cik, FORMER_CIKS.get(cik)):
+            if registration is None:
+                continue
+            try:
+                payload = self._http.get_json(
+                    url.format(cik=registration), deadline=deadline
+                )
+            except ProviderHttpError as err:
+                if err.kind == "not_found":
+                    continue
+                raise
+            if not isinstance(payload, dict):
+                raise ProviderHttpError("malformed")
+            yield registration, payload
 
     # ----------------------------------------------------------------- filings
 
@@ -484,12 +495,9 @@ class EdgarProvider:
         cached = self._cache_get(key, filed)
         if isinstance(cached, dict) and cached.get("state") == "parsed":
             return cached
-        document = _XSL_PREFIX.sub("", row.get("primaryDocument", ""))
-        if not document:
+        url = form4_url(cik, row)
+        if url is None:
             return None
-        url = ARCHIVE_URL.format(
-            cik=cik, folder=accession.replace("-", ""), name=document
-        )
         try:
             text = self._http.get_text(url, deadline=deadline)
         except ProviderHttpError:
@@ -531,7 +539,7 @@ def _filed(row: Row) -> date | None:
         return None
 
 
-def _reduce_rows(payload: dict[str, Any], cutoff_date: date) -> list[Row]:
+def reduce_rows(payload: dict[str, Any], cutoff_date: date) -> list[Row]:
     filings = payload.get("filings")
     recent = filings.get("recent") if isinstance(filings, dict) else None
     if not isinstance(recent, dict):
@@ -563,34 +571,64 @@ def _fact_date(value: object) -> date | None:
         return None
 
 
-class _Annual:
-    __slots__ = ("end", "filed", "form", "start", "val")
+@dataclass(frozen=True, slots=True)
+class Fact:
+    """One figure from a filing. A balance, such as total assets, has no start."""
 
-    def __init__(
-        self, start: date, end: date, filed: date, form: str, val: float
-    ) -> None:
-        self.start = start
-        self.end = end
-        self.filed = filed
-        self.form = form
-        self.val = val
+    start: date | None
+    end: date
+    filed: date
+    form: str
+    fiscal_period: str
+    val: float
 
 
-def _annual(raw: object) -> _Annual | None:
-    """One annual 10-K fact, or None when it is not annual or is malformed."""
+# Concept -> period end -> the latest filed fact.
+Stated = dict[str, dict[date, Fact]]
+
+
+def read_fact(raw: object) -> Fact | None:
+    """None when the fact is malformed."""
     if not isinstance(raw, dict):
         return None
-    form, val = raw.get("form"), raw.get("val")
-    if form not in ANNUAL_FORMS or raw.get("fp") != "FY":
-        return None
+    form, val, period = raw.get("form"), raw.get("val"), raw.get("fp")
     if isinstance(val, bool) or not isinstance(val, (int, float)):
         return None
+    if not isinstance(form, str) or not isinstance(period, str):
+        return None
     start, end, filed = (_fact_date(raw.get(k)) for k in ("start", "end", "filed"))
-    if start is None or end is None or filed is None:
+    if end is None or filed is None or (start is None and "start" in raw):
         return None
-    if not ANNUAL_MIN_DAYS <= (end - start).days <= ANNUAL_MAX_DAYS:
-        return None
-    return _Annual(start, end, filed, form, float(val))
+    return Fact(start, end, filed, form, period, float(val))
+
+
+def lasts(fact: Fact, shortest: int, longest: int) -> bool:
+    return (
+        fact.start is not None and shortest <= (fact.end - fact.start).days <= longest
+    )
+
+
+def is_annual(fact: Fact) -> bool:
+    return (
+        fact.form in ANNUAL_FORMS
+        and fact.fiscal_period == "FY"
+        and lasts(fact, ANNUAL_MIN_DAYS, ANNUAL_MAX_DAYS)
+    )
+
+
+def latest_by_end(facts: Iterable[Fact]) -> dict[date, Fact]:
+    out: dict[date, Fact] = {}
+    for fact in facts:
+        current = out.get(fact.end)
+        if current is None or fact.filed > current.filed:
+            out[fact.end] = fact
+    return out
+
+
+def _annual(raw: object) -> Fact | None:
+    """One annual 10-K fact, or None when it is not annual or is malformed."""
+    fact = read_fact(raw)
+    return fact if fact is not None and is_annual(fact) else None
 
 
 def _reduce_facts(payload: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
@@ -603,6 +641,7 @@ def _reduce_facts(payload: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
     for concept in (
         *REVENUE_CONCEPTS,
         *BANK_REVENUE_CONCEPTS,
+        RENT_CONCEPT,
         NET_INCOME_CONCEPT,
         TOTAL_PROFIT_CONCEPT,
         *OUTSIDE_SHARE_CONCEPTS,
@@ -621,53 +660,33 @@ def _reduce_facts(payload: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
     return reduced
 
 
-def _latest_by_end(rows: object, filed_by: date | None = None) -> dict[date, _Annual]:
+def _latest_by_end(rows: object, filed_by: date | None = None) -> dict[date, Fact]:
     """Annual facts keyed by period end, keeping the latest filed of each end.
 
     Facts filed after `filed_by` are ignored, so a run never sees a later filing.
     """
-    out: dict[date, _Annual] = {}
     if not isinstance(rows, list):
-        return out
-    for raw in rows:
-        fact = _annual(raw)
-        if fact is None or (filed_by is not None and fact.filed > filed_by):
-            continue
-        current = out.get(fact.end)
-        if current is None or fact.filed > current.filed:
-            out[fact.end] = fact
-    return out
+        return {}
+    return latest_by_end(
+        fact
+        for raw in rows
+        if (fact := _annual(raw)) is not None
+        and (filed_by is None or fact.filed <= filed_by)
+    )
 
 
 def _select_fundamentals(
     facts: dict[str, list[dict[str, Any]]], filed_by: date | None = None
 ) -> dict[str, Any] | None:
-    net_interest, other_income = (
-        _latest_by_end(facts.get(c), filed_by) for c in BANK_REVENUE_CONCEPTS
-    )
-    # The first of equals wins, so a bank's full revenue comes before a stated part.
-    candidates = {
-        "+".join(BANK_REVENUE_CONCEPTS): {
-            end: _Annual(part.start, end, part.filed, part.form, part.val + other.val)
-            for end, part in net_interest.items()
-            if (other := other_income.get(end)) is not None
-        },
-        **{c: _latest_by_end(facts.get(c), filed_by) for c in REVENUE_CONCEPTS},
-    }
-    best: tuple[str, dict[date, _Annual], date] | None = None
-    for concept, by_end in candidates.items():
-        if not by_end:
-            continue
-        latest = max(by_end)
-        if best is None or latest > best[2]:
-            best = (concept, by_end, latest)
+    stated = {c: _latest_by_end(rows, filed_by) for c, rows in facts.items()}
+    best = select_revenue(stated)
     if best is None:
         return None
-    concept, by_end, end = best
+    concept, by_end = best
+    end = max(by_end)
+    if not is_whole_revenue(stated, concept, by_end[end]):
+        return None
     current = by_end[end]
-    interest = net_interest.get(end)
-    if concept in REVENUE_CONCEPTS and interest and interest.val > current.val:
-        return None  # only part of the revenue, and the rest is not stated
     prior_ends = [
         e for e in by_end if ANNUAL_MIN_DAYS <= (end - e).days <= ANNUAL_MAX_DAYS
     ]
@@ -678,40 +697,64 @@ def _select_fundamentals(
         "form": current.form,
         "revenue": current.val,
         "prior_revenue": prior.val if prior is not None else None,
-        "net_income": _net_income(facts, end, current.val, filed_by),
+        "net_income": own_net_income(stated, end, current.val),
         "revenue_concept": concept,
     }
 
 
-def _net_income(
-    facts: dict[str, list[dict[str, Any]]],
-    end: date,
-    revenue: float,
-    filed_by: date | None,
-) -> float | None:
-    """The year's profit for the company's own shareholders, or None when unsure.
+def select_revenue(stated: Stated) -> tuple[str, dict[date, Fact]] | None:
+    """The revenue concept that reaches the newest period, with its values by end."""
+    net_interest, other_income = (stated.get(c, {}) for c in BANK_REVENUE_CONCEPTS)
+    # The first of equals wins, so a bank's full revenue comes before a stated part.
+    candidates = {
+        "+".join(BANK_REVENUE_CONCEPTS): {
+            end: replace(part, val=part.val + other.val)
+            for end, part in net_interest.items()
+            if (other := other_income.get(end)) is not None
+        },
+        **{c: stated.get(c, {}) for c in REVENUE_CONCEPTS},
+    }
+    reported = [(concept, by_end) for concept, by_end in candidates.items() if by_end]
+    return max(reported, key=lambda c: max(c[1]), default=None)
+
+
+def is_whole_revenue(stated: Stated, concept: str, revenue: Fact) -> bool:
+    """False when a part that belongs in the revenue is larger than the revenue."""
+    parts = []
+    if concept in REVENUE_CONCEPTS:
+        parts.append(BANK_REVENUE_CONCEPTS[0])
+    if concept.startswith("RevenueFromContract"):
+        parts.append(RENT_CONCEPT)
+    return not any(
+        (part := stated.get(c, {}).get(revenue.end)) and part.val > revenue.val
+        for c in parts
+    )
+
+
+def own_net_income(stated: Stated, end: date, revenue: float | None) -> float | None:
+    """The period's profit for the company's own shareholders, or None when unsure.
 
     Without the company's own figure it is the total profit less the outside share. On
     648 large companies this matched the stated figure in 97% of the years that have both.
     """
 
-    def stated(concept: str) -> float | None:
-        fact = _latest_by_end(facts.get(concept), filed_by).get(end)
+    def value(concept: str) -> float | None:
+        fact = stated.get(concept, {}).get(end)
         return fact.val if fact is not None else None
 
-    own = stated(NET_INCOME_CONCEPT)
+    own = value(NET_INCOME_CONCEPT)
     if own is not None:
         return own
-    total, common = stated(TOTAL_PROFIT_CONCEPT), stated(COMMON_PROFIT_CONCEPT)
+    total, common = value(TOTAL_PROFIT_CONCEPT), value(COMMON_PROFIT_CONCEPT)
     # A profit above the revenue means the revenue concept covers only part of it.
-    if total is None or total > revenue:
+    if total is None or (revenue is not None and total > revenue):
         return None
-    outside = stated(OUTSIDE_SHARE_CONCEPTS[0])
+    outside = value(OUTSIDE_SHARE_CONCEPTS[0])
     if outside is None:
         had_outside_share = any(
-            end - OUTSIDE_SHARE_MEMORY <= year <= end
+            end - OUTSIDE_SHARE_MEMORY <= earlier <= end
             for concept in OUTSIDE_SHARE_CONCEPTS
-            for year in _latest_by_end(facts.get(concept), filed_by)
+            for earlier in stated.get(concept, {})
         )
         if had_outside_share and (common is None or not _same(total, common)):
             return None
@@ -726,6 +769,21 @@ def _net_income(
 def _same(a: float, b: float) -> bool:
     """Equal but for rounding in the filing."""
     return math.isclose(a, b, rel_tol=0.005)
+
+
+def index_url(cik: int, accession: str) -> str:
+    return ARCHIVE_URL.format(
+        cik=cik, folder=accession.replace("-", ""), name=f"{accession}-index.htm"
+    )
+
+
+def form4_url(cik: int, row: Row) -> str | None:
+    """The raw XML behind the styled page that the filing list names."""
+    document = _XSL_PREFIX.sub("", row.get("primaryDocument", ""))
+    if not document:
+        return None
+    folder = row["accessionNumber"].replace("-", "")
+    return ARCHIVE_URL.format(cik=cik, folder=folder, name=document)
 
 
 def _item(
@@ -743,11 +801,7 @@ def _item(
         provider="edgar",
         publisher="SEC EDGAR",
         title=title,
-        url=ARCHIVE_URL.format(
-            cik=cik,
-            folder=accession.replace("-", ""),
-            name=f"{accession}-index.htm",
-        ),
+        url=index_url(cik, accession),
         event_time=accepted,
         retrieved_at=retrieved_at,
         source_type=source_type,
@@ -766,11 +820,11 @@ def _parse_form4(text: str) -> dict[str, Any]:
         transaction = root.find("derivativeTable/derivativeTransaction")
     if transaction is None:
         return {"state": "unparsed"}
-    code = _find_text(transaction, "transactionCoding/transactionCode")
-    flag = _find_text(
+    code = find_text(transaction, "transactionCoding/transactionCode")
+    flag = find_text(
         transaction, "transactionAmounts/transactionAcquiredDisposedCode/value"
     )
-    owner = _find_text(root, "reportingOwner/reportingOwnerId/rptOwnerName")
+    owner = find_text(root, "reportingOwner/reportingOwnerId/rptOwnerName")
     if owner is not None:
         owner = " ".join(owner.split())[:_OWNER_MAX] or None
     direction = {"A": "acquired", "D": "disposed"}.get(flag or "")
@@ -779,7 +833,7 @@ def _parse_form4(text: str) -> dict[str, Any]:
     return {"state": "parsed", "owner": owner, "code": code, "direction": direction}
 
 
-def _find_text(node: Any, path: str) -> str | None:
+def find_text(node: Any, path: str) -> str | None:
     found = node.find(path)
     if found is None or found.text is None:
         return None

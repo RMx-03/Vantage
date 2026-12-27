@@ -1,0 +1,186 @@
+{
+ "financials": {
+  "status": "available",
+  "stale": false,
+  "cash_includes_restricted": false,
+  "years": [
+   {
+    "period_end": "2021-12-31",
+    "filed": "2022-02-12",
+    "revenue": 86000000000,
+    "gross_profit": 34000000000,
+    "operating_income": 17000000000,
+    "net_income": 14000000000,
+    "diluted_eps": null,
+    "operating_cash_flow": 20000000000,
+    "capital_spending": 5000000000,
+    "total_assets": 140000000000,
+    "equity": 62000000000,
+    "cash": 18000000000
+   },
+   {
+    "period_end": "2022-12-31",
+    "filed": "2023-02-12",
+    "revenue": 92000000000,
+    "gross_profit": 36000000000,
+    "operating_income": 18000000000,
+    "net_income": 15000000000,
+    "diluted_eps": null,
+    "operating_cash_flow": 21000000000,
+    "capital_spending": 6000000000,
+    "total_assets": 148000000000,
+    "equity": 66000000000,
+    "cash": 17000000000
+   },
+   {
+    "period_end": "2023-12-31",
+    "filed": "2024-02-12",
+    "revenue": 100000000000,
+    "gross_profit": 40000000000,
+    "operating_income": 21000000000,
+    "net_income": 18000000000,
+    "diluted_eps": 4.5,
+    "operating_cash_flow": 25000000000,
+    "capital_spending": 7000000000,
+    "total_assets": 156000000000,
+    "equity": 71000000000,
+    "cash": 19000000000
+   },
+   {
+    "period_end": "2024-12-31",
+    "filed": "2025-02-12",
+    "revenue": 110000000000,
+    "gross_profit": 45000000000,
+    "operating_income": 25000000000,
+    "net_income": 21000000000,
+    "diluted_eps": 5.3,
+    "operating_cash_flow": 29000000000,
+    "capital_spending": 8000000000,
+    "total_assets": 168000000000,
+    "equity": 78000000000,
+    "cash": 22000000000
+   },
+   {
+    "period_end": "2025-12-31",
+    "filed": "2026-02-12",
+    "revenue": 120000000000,
+    "gross_profit": 50000000000,
+    "operating_income": 29000000000,
+    "net_income": 24000000000,
+    "diluted_eps": 6.1,
+    "operating_cash_flow": 33000000000,
+    "capital_spending": 9000000000,
+    "total_assets": 181000000000,
+    "equity": 86000000000,
+    "cash": 25000000000
+   }
+  ],
+  "latest_quarter": {
+   "filed": "2026-10-29",
+   "current": {
+    "period_end": "2026-09-30",
+    "revenue": 33000000000,
+    "operating_income": 8200000000,
+    "net_income": 6700000000,
+    "diluted_eps": 1.72
+   },
+   "year_earlier": {
+    "period_end": "2025-09-30",
+    "revenue": 30000000000,
+    "operating_income": 7300000000,
+    "net_income": 6000000000,
+    "diluted_eps": 1.52
+   }
+  },
+  "newer_report_filed": null
+ },
+ "filings": [
+  {
+   "days_ago": 1,
+   "form": "8-K",
+   "item_codes": [
+    "2.02",
+    "9.01"
+   ]
+  },
+  {
+   "days_ago": 9,
+   "form": "10-Q",
+   "item_codes": []
+  },
+  {
+   "days_ago": 41,
+   "form": "8-K",
+   "item_codes": [
+    "5.02"
+   ]
+  },
+  {
+   "days_ago": 100,
+   "form": "10-Q",
+   "item_codes": []
+  },
+  {
+   "days_ago": 190,
+   "form": "10-Q",
+   "item_codes": []
+  },
+  {
+   "days_ago": 300,
+   "form": "10-K",
+   "item_codes": []
+  }
+ ],
+ "insiders": {
+  "filings_total": 5,
+  "filings_without_share_lines": 1,
+  "filings_not_loaded": 1,
+  "lines": [
+   {
+    "days_ago": 3,
+    "line": {
+     "form": "4",
+     "person": "Fixture Officer One",
+     "other_people": 0,
+     "role": "Chief Financial Officer",
+     "code": "S",
+     "direction": "disposed",
+     "shares": 4000,
+     "average_price": 182.5,
+     "value": 730000,
+     "planned": true
+    }
+   },
+   {
+    "days_ago": 17,
+    "line": {
+     "form": "4",
+     "person": "Fixture Officer Two",
+     "other_people": 0,
+     "role": "Director",
+     "code": "P",
+     "direction": "acquired",
+     "shares": 1000,
+     "average_price": 171.2,
+     "value": 171200,
+     "planned": false
+    }
+   },
+   {
+    "days_ago": 50,
+    "line": {
+     "form": "4",
+     "person": "Fixture Officer Three",
+     "other_people": 0,
+     "role": "General Counsel",
+     "code": "G",
+     "direction": "disposed",
+     "shares": 250,
+     "average_price": null,
+     "value": null,
+     "planned": false
+    }
+   }
+  ]
+ }
+}

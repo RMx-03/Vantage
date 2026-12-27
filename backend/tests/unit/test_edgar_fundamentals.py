@@ -92,10 +92,10 @@ def mock_facts(body: Any = None, url: str = FACTS_URL) -> respx.Route:
 def test_concepts_are_recorded_in_code() -> None:
     assert REVENUE_CONCEPTS == (
         "Revenues",
+        "RevenuesNetOfInterestExpense",
         "RevenueFromContractWithCustomerExcludingAssessedTax",
         "SalesRevenueNet",
         "RevenueFromContractWithCustomerIncludingAssessedTax",
-        "RevenuesNetOfInterestExpense",
     )
     assert NET_INCOME_CONCEPT == "NetIncomeLoss"
     assert FUNDAMENTALS_STALE_AFTER_DAYS == 548
@@ -294,7 +294,7 @@ def test_second_call_uses_the_cache_and_payload_is_reduced() -> None:
     assert tickers.call_count == 1
     assert facts.call_count == 1
     assert first.model_dump() == second.model_dump()
-    entry = cache.get("edgar", "companyfacts:v4:320193", date(2026, 11, 13))
+    entry = cache.get("edgar", "companyfacts:v5:320193", date(2026, 11, 13))
     assert entry is not None
     payload = entry.payload
     assert set(payload) == {RCC, "SalesRevenueNet", NET_INCOME_CONCEPT}
@@ -816,3 +816,28 @@ def test_revenue_below_net_interest_income_is_not_shown() -> None:
 
     assert snapshot.quality is ComponentQuality.MISSING
     assert snapshot.revenue is None
+
+
+@respx.mock
+def test_a_lenders_total_revenue_comes_before_its_fees() -> None:
+    # PennyMac: $2,047M of revenue, of which $20M is fees from contracts.
+    mock_tickers()
+    total, fees = (
+        fact("2025-01-01", "2025-12-31", v, filed="2026-02-20") for v in (2047.0, 20.0)
+    )
+    mock_facts(doc(RevenuesNetOfInterestExpense=[total], **{RCC: [fees]}))
+
+    assert fetch(make_provider()).revenue == 2047.0
+
+
+@respx.mock
+@pytest.mark.parametrize(("rent", "shown"), [(1574.0, None), (5.0, 13.0)])
+def test_a_landlords_fees_are_not_its_revenue(rent: float, shown: float | None) -> None:
+    # Camden Property states $13M of fees and $1,574M of rent.
+    mock_tickers()
+    fees, rents = (
+        fact("2025-01-01", "2025-12-31", v, filed="2026-02-20") for v in (13.0, rent)
+    )
+    mock_facts(doc(OperatingLeaseLeaseIncome=[rents], **{RCC: [fees]}))
+
+    assert fetch(make_provider()).revenue == shown

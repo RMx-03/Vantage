@@ -3,6 +3,7 @@ from typing import Protocol, runtime_checkable
 
 from app.backtest.inputs import HistoryInputs
 
+from app.domain.company import CompanyFilings, CompanyFinancials, CompanyInsiders
 from app.domain.research import (
     AIInterpretation,
     FilingsSnapshot,
@@ -18,7 +19,7 @@ from app.domain.research import (
 
 @runtime_checkable
 class HistoryProvider(Protocol):
-    """Daily history for Research Workbench simulations (ADR-0008)."""
+    """Daily history: Workbench simulations (ADR-0008) and the company page."""
 
     name: str
 
@@ -29,7 +30,22 @@ class HistoryProvider(Protocol):
         start: date,
         end: date,
         retrieved_at: datetime,
+        *,
+        budget_seconds: float = ...,
     ) -> HistoryInputs: ...
+
+
+@runtime_checkable
+class CompanyDataProvider(Protocol):
+    """What the company page reads from the SEC (ADR-0010)."""
+
+    name: str
+
+    def fetch_financials(self, symbol: str, now: datetime) -> CompanyFinancials: ...
+
+    def fetch_filings(self, symbol: str, now: datetime) -> CompanyFilings: ...
+
+    def fetch_insiders(self, symbol: str, now: datetime) -> CompanyInsiders: ...
 
 
 class MarketDataProvider(Protocol):

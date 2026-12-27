@@ -184,3 +184,19 @@ def test_a_ten_year_fifty_name_fetch_never_holds_every_bar_at_once() -> None:
     assert inputs.close_adj.shape == (len(grid), 51)
     assert not np.isnan(inputs.close_adj).any()
     assert peak < 40 * 2**20, f"peak {peak / 2**20:.0f} MB"
+
+
+@respx.mock
+def test_a_caller_can_shorten_the_time_limit() -> None:
+    timeouts: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        timeouts.append(request.extensions["timeout"]["read"])
+        return httpx.Response(200, json={"bars": {}, "next_page_token": None})
+
+    respx.get(URL).mock(side_effect=handler)
+    _provider().fetch_daily_history(
+        ("SPY",), "SPY", SESSIONS[0], SESSIONS[-1], RETRIEVED, budget_seconds=2
+    )
+
+    assert len(timeouts) == 2 and max(timeouts) <= 2

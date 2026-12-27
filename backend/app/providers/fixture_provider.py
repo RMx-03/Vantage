@@ -16,6 +16,13 @@ import numpy as np
 
 from app.backtest.inputs import HistoryInputs
 
+from app.domain.company import (
+    CompanyFiling,
+    CompanyFilings,
+    CompanyFinancials,
+    CompanyInsiders,
+    InsiderLine,
+)
 from app.domain.research import (
     ComponentQuality,
     DailyBar,
@@ -99,6 +106,8 @@ class FixtureProvider(
         start: date,
         end: date,
         retrieved_at: datetime,
+        *,
+        budget_seconds: float = 0,
     ) -> HistoryInputs:
         grid = [s.date() for s in XNYS.sessions_in_range(start, end)]
         names = (*symbols, benchmark)
@@ -308,6 +317,54 @@ class FixtureProvider(
             prior_revenue=data["prior_revenue"],
             net_income=data["net_income"],
             revenue_concept=data["revenue_concept"],
+        )
+
+    def fetch_financials(self, symbol: str, now: datetime) -> CompanyFinancials:
+        return CompanyFinancials.model_validate(
+            {
+                **_load("company.json")["financials"],
+                "symbol": symbol.strip().upper(),
+                "provider": self.name,
+                "retrieved_at": now.astimezone(UTC),
+            }
+        )
+
+    def fetch_filings(self, symbol: str, now: datetime) -> CompanyFilings:
+        return CompanyFilings(
+            symbol=symbol.strip().upper(),
+            provider=self.name,
+            retrieved_at=now.astimezone(UTC),
+            since=now.date() - timedelta(days=365),
+            items=[
+                CompanyFiling(
+                    filed=now.date() - timedelta(days=rec["days_ago"]),
+                    form=rec["form"],
+                    item_codes=rec["item_codes"],
+                    url=f"https://example.com/filings/{index}",
+                )
+                for index, rec in enumerate(_load("company.json")["filings"])
+            ],
+        )
+
+    def fetch_insiders(self, symbol: str, now: datetime) -> CompanyInsiders:
+        data = _load("company.json")["insiders"]
+        return CompanyInsiders(
+            symbol=symbol.strip().upper(),
+            provider=self.name,
+            retrieved_at=now.astimezone(UTC),
+            since=now.date() - timedelta(days=90),
+            lines=[
+                InsiderLine(
+                    **rec["line"],
+                    filed=now.date() - timedelta(days=rec["days_ago"]),
+                    traded=now.date() - timedelta(days=rec["days_ago"] + 2),
+                    url=f"https://example.com/insiders/{index}",
+                )
+                for index, rec in enumerate(data["lines"])
+            ],
+            filings_total=data["filings_total"],
+            filings_without_share_lines=data["filings_without_share_lines"],
+            filings_not_loaded=data["filings_not_loaded"],
         )
 
     def fetch_macro(self, end_session: date, retrieved_at: datetime) -> MacroSnapshot:

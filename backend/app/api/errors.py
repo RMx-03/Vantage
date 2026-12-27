@@ -30,6 +30,7 @@ def vantage_error_response(
         status_code = status.HTTP_500_INTERNAL_SERVER_ERROR
         if exc.code in {
             "MARKET_DATA_PROVIDER_FAILED",
+            "FILINGS_PROVIDER_FAILED",
             "MODEL_UNAVAILABLE",
             "EXTERNAL_SERVICE_UNAVAILABLE",
             "PROVIDER_NOT_CONFIGURED",

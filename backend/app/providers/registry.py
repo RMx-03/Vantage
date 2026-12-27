@@ -28,7 +28,7 @@ from app.providers.contracts import (
     NewsProvider,
     PriceCrossCheckProvider,
 )
-from app.providers.edgar import EdgarProvider
+from app.providers.edgar_company import EdgarCompanyProvider
 from app.providers.finnhub import FinnhubNewsProvider
 from app.providers.fred import FredMacroProvider
 from app.providers.fixture_provider import FixtureProvider
@@ -150,7 +150,7 @@ def _edgar(s: Settings) -> object | None:
     creds = _credentials("filings", "edgar", s.SEC_USER_AGENT)
     if creds is None:
         return None
-    return EdgarProvider(
+    return EdgarCompanyProvider(
         creds[0],
         PostgresProviderCache(),
         timeout_seconds=float(s.PROVIDER_TIMEOUT_SECONDS),
