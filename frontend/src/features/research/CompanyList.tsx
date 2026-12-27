@@ -1,4 +1,5 @@
 import { useMemo, type ReactNode } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import type { Company } from '../../api/companies';
 import { ApiError } from '../../api/researchRuns';
 import { matchRank, tickerFor, useCompanies } from './companies';
@@ -37,14 +38,15 @@ function CompanyTable({
   companies,
   rows,
   filter,
-  onPick,
+  onOpened,
 }: {
   companies: readonly Company[];
   /** How many are drawn. */
   rows: number;
   filter: string;
-  onPick: (ticker: string) => void;
+  onOpened: () => void;
 }) {
+  const navigate = useNavigate();
   const typed = filter.trim().toUpperCase();
   return (
     <table className="w-full table-fixed border-collapse" aria-rowcount={companies.length + 1}>
@@ -71,18 +73,23 @@ function CompanyTable({
         {companies.slice(0, rows).map((company) => {
           const [ticker, name, exchange, industry, headquarters, others] = company;
           const shown = tickerFor(company, filter);
+          const path = `/app/research/companies/${shown}`;
           const alsoFound = typed ? [ticker, ...others].filter((t) => t !== shown && t.startsWith(typed)) : [];
           return (
             <tr
               key={ticker}
-              // The whole row fills the search box; the button is its keyboard way in.
-              onClick={() => onPick(shown)}
+              // The whole row opens the company; the link inside it handles its own clicks.
+              onClick={(e) => {
+                if ((e.target as Element).closest('a')) return;
+                navigate(path);
+                onOpened();
+              }}
               className="h-11 @3xl:h-9 cursor-pointer border-t border-outline-variant/15 hover:bg-surface-container-highest transition-colors font-label text-xs text-on-surface-variant"
             >
               <th scope="row" className={`text-left text-[13px] font-bold text-on-surface ${PAD}`}>
-                <button type="button" title={`Put ${shown} in the search box`} className="hover:underline">
+                <Link to={path} onClick={onOpened} className="hover:underline">
                   {shown}
-                </button>
+                </Link>
               </th>
               <td className={`truncate text-on-surface ${PAD}`}>
                 <span title={name}>{name}</span>
@@ -108,15 +115,16 @@ function CompanyTable({
   );
 }
 
-/** Every US-listed company with its basic SEC details and no prices, to pick a symbol from. */
+/** Every US-listed company with its basic SEC details and no prices; a row opens the company's page. */
 export default function CompanyList({
   ownerId,
   size,
-  onPick,
+  onOpened,
 }: {
   ownerId: string | null;
   size: ListSize;
-  onPick: (ticker: string) => void;
+  /** Called when a row opens its page, since the row that held focus is about to go. */
+  onOpened: () => void;
 }) {
   const { data, isError, error, refetch } = useCompanies();
   const [filter, changeFilter] = useListFilter('companies', ownerId);
@@ -158,7 +166,7 @@ export default function CompanyList({
   } else {
     body = (
       <ScrollRows list="companies" ownerId={ownerId} view={filter} total={found.length}>
-        {(rows) => <CompanyTable companies={found} rows={rows} filter={filter} onPick={onPick} />}
+        {(rows) => <CompanyTable companies={found} rows={rows} filter={filter} onOpened={onOpened} />}
       </ScrollRows>
     );
   }

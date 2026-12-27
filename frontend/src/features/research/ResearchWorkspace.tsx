@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient, useInfiniteQuery } from '@tanstack/react-query';
-import { Navigate, useNavigate, useNavigationType, useParams, useLocation } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useNavigationType, useParams, useLocation } from 'react-router-dom';
 import { createResearchRun, listResearchRuns, getResearchRun } from '../../api/researchRuns';
 import { useAuth } from '../../context/AuthContext';
 import type { ReportMode, ResearchRun } from '../../types/research';
@@ -34,6 +34,7 @@ import WorkspaceBar from './report/WorkspaceBar';
 import SymbolBoard from './SymbolBoard';
 import { useSymbols } from './useSymbols';
 import CompanyList from './CompanyList';
+import CompanyPage from './company/CompanyPage';
 import type { ListSize } from './ListBox';
 
 // Lazy, so the flagged report's panels stay out of the entry chunk flag-off users load.
@@ -76,7 +77,7 @@ export default function ResearchWorkspace() {
 
 function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
   const [symbolInput, setSymbolInput] = useState('');
-  const { runId } = useParams<{ runId?: string }>();
+  const { runId, symbol: symbolParam } = useParams<{ runId?: string; symbol?: string }>();
   // The bare route is home. Arriving there from outside research (Research from Settings or the
   // Workbench) reopens the run this tab left open; from a run it shows home. So the target is
   // decided once, as this workspace mounts, and rendered by it, so that a pending run and the
@@ -86,8 +87,9 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
   const entryState = navState as { focusSearch?: boolean; blank?: boolean; panel?: string } | null;
   const blankRequested = entryState?.focusSearch === true;
   const fullList = reportModesEnabled() ? FULL_SIZE[pathname] : undefined;
+  const companySymbol = reportModesEnabled() ? symbolParam?.toUpperCase() : undefined;
   const [redirectTo, setRedirectTo] = useState(() => {
-    if (runId || fullList || entryState?.blank) return undefined;
+    if (runId || fullList || symbolParam || entryState?.blank) return undefined;
     const path = readSession<string>(LAST_PATH, ownerId);
     return path?.startsWith('/app/research/') ? path : undefined;
   });
@@ -234,7 +236,7 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
   }
 
   const noRun = !runId && !redirectTo;
-  const atHome = noRun && !fullList;
+  const atHome = noRun && !fullList && !companySymbol;
   useEffect(() => {
     if (noRun) forgetLastRun(ownerId);
   }, [noRun, ownerId]);
@@ -277,9 +279,23 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
   if (!runId && redirectTo) return <Navigate to={redirectTo} replace />;
 
   if (reportModesEnabled()) {
-    const runLabel = !selectedRun
-      ? 'Run'
-      : [selectedRun.symbol, selectedRun.as_of && formatUtcDate(selectedRun.as_of)].filter(Boolean).join(' · ');
+    // The link or row that held the focus goes away with the page it leaves; keep the keyboard at the top of this one.
+    const focusPage = () => shellRef.current?.focus({ preventScroll: true });
+    const runLabel = selectedRun ? (
+      <>
+        <Link
+          to={`/app/research/companies/${selectedRun.symbol}`}
+          onClick={focusPage}
+          title={`Open the company page of ${selectedRun.symbol}`}
+          className="underline decoration-outline underline-offset-2 hover:decoration-primary"
+        >
+          {selectedRun.symbol}
+        </Link>
+        {selectedRun.as_of && ` · ${formatUtcDate(selectedRun.as_of)}`}
+      </>
+    ) : (
+      'Run'
+    );
     const newRunState = (
       <>
         {mutation.isPending && (
@@ -297,9 +313,8 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
         )}
       </>
     );
-    // The link or row that held the focus goes away with the page it leaves; keep the keyboard at the top of this one.
-    const focusPage = () => shellRef.current?.focus({ preventScroll: true });
     const research = { label: 'Research', to: '/app/research', onClick: focusPage };
+    const companies = { label: 'Companies', to: '/app/research/companies', onClick: focusPage };
     const sizeOf = (list: HomeList): ListSize => (!fullList ? 'half' : fullList === list ? 'full' : 'bar');
     const symbolList = {
       symbols: symbolsQuery.data ?? [],
@@ -314,12 +329,12 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
       <div
         ref={shellRef}
         tabIndex={-1}
-        data-home-fit={noRun || undefined}
+        data-home-fit={(noRun && !companySymbol) || undefined}
         className="w-full px-6 flex flex-col gap-3 outline-none data-home-fit:h-full has-[[data-report-fit]]:h-full has-[[data-report-fit]]:min-h-0"
       >
         <Breadcrumb
-          path={atHome ? [] : [research]}
-          current={runId ? runLabel : fullList ? LIST_TITLE[fullList] : 'Research'}
+          path={atHome ? [] : companySymbol ? [research, companies] : [research]}
+          current={runId ? runLabel : (companySymbol ?? (fullList ? LIST_TITLE[fullList] : 'Research'))}
           action={<NewLink label="New research" to="/app/research" state={{ focusSearch: true }} />}
         />
         {/* The report replaces the running panel silently, so its arrival is said here. */}
@@ -327,26 +342,40 @@ function OwnerWorkspace({ ownerId }: { ownerId: string | null }) {
           {selectedRun && !running && selectedRun.run_id === seenRunningId &&
             `Research on ${selectedRun.symbol} has finished: ${(selectedRun.research_status ?? selectedRun.workflow_status).replace(/_/g, ' ')}.`}
         </p>
-        <WorkspaceBar
-          value={symbolInput}
-          onChange={setSymbolInput}
-          onSubmit={handleSubmit}
-          submitting={mutation.isPending}
-          valid={isValidSymbol}
-          ownerId={ownerId}
-          onOpenRun={(id) => navigate(`/app/research/${id}`, { replace: id === runId })}
-          inputRef={searchRef}
-          onViewHistory={historyPanel.show}
-        />
+        {/* A company's page has its own Run research. */}
+        {!companySymbol && (
+          <WorkspaceBar
+            value={symbolInput}
+            onChange={setSymbolInput}
+            onSubmit={handleSubmit}
+            submitting={mutation.isPending}
+            valid={isValidSymbol}
+            ownerId={ownerId}
+            onOpenRun={(id) => navigate(`/app/research/${id}`, { replace: id === runId })}
+            inputRef={searchRef}
+            onViewHistory={historyPanel.show}
+          />
+        )}
         {/* Keyed on the route, not the loaded run, so opening a run never flashes the symbols. */}
         {!runId && (
           <>
             {newRunState}
-            {!starting && (
+            {companySymbol &&
+              (SYMBOL_PATTERN.test(companySymbol) ? (
+                <CompanyPage
+                  symbol={companySymbol}
+                  lastRun={symbolsQuery.data && (symbolsQuery.data.find((s) => s.symbol === companySymbol) ?? null)}
+                  onRun={() => mutation.mutate(companySymbol)}
+                  starting={mutation.isPending}
+                />
+              ) : (
+                <p className="py-6 text-sm text-on-surface-variant">This address does not hold a US ticker.</p>
+              ))}
+            {!companySymbol && !starting && (
               // Below its least height, room for two readable lists, the page scrolls instead.
               <div className="flex-1 min-h-[30.75rem] flex flex-col gap-3">
                 <SymbolBoard ownerId={ownerId} size={sizeOf('symbols')} {...symbolList} />
-                <CompanyList ownerId={ownerId} size={sizeOf('companies')} onPick={pickSymbol} />
+                <CompanyList ownerId={ownerId} size={sizeOf('companies')} onOpened={focusPage} />
               </div>
             )}
           </>
