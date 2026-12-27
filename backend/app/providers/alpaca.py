@@ -187,6 +187,8 @@ class AlpacaMarketProvider:
         start: date,
         end: date,
         retrieved_at: datetime,
+        *,
+        budget_seconds: float = HISTORY_BUDGET_SECONDS,
     ) -> HistoryInputs:
         """Daily history for a simulation: adjusted prices and raw dollar volume.
 
@@ -207,7 +209,7 @@ class AlpacaMarketProvider:
             np.full((len(grid), len(unique)), np.nan) for _ in range(3)
         )
         try:
-            deadline = self._http.deadline(HISTORY_BUDGET_SECONDS)
+            deadline = self._http.deadline(budget_seconds)
             # Each page goes straight into the arrays, so only one page of
             # parsed bars is alive at a time (51 names x 10 years as dicts
             # would hold about 120 MB on a 512 MB dyno).

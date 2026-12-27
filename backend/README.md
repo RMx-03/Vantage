@@ -63,6 +63,17 @@ The other two appear as `error_code` on a failed run, which is still read with H
 
 Errors use the shared `SafeError` envelope. The incompatible legacy `/api/v1/analyze` route is intentionally absent.
 
+### Companies — `/api/v1/companies`
+
+- `GET /api/v1/companies` returns the stored list of US-listed companies with basic SEC details
+
+The other routes read one company's public data live and save no run. They need a verified email address, because every view uses shared provider quotas. Each can fail by itself. A missing figure is `null`, never zero.
+
+- `GET /api/v1/companies/{symbol}/prices` returns up to five years of adjusted daily closes, with SPY aligned by session
+- `GET /api/v1/companies/{symbol}/financials` returns five fiscal years from the 10-K and the newest quarter beside the same quarter a year earlier. `status` says why there are no figures: `foreign_format` or `none_reported`. `newer_report_filed` is set when the SEC has a newer report whose figures it has not published as data; the quarter is then left out
+- `GET /api/v1/companies/{symbol}/filings` returns the 8-K, 10-Q and 10-K filings of the last 12 months
+- `GET /api/v1/companies/{symbol}/insiders` returns the share lines of the company's Form 4s of the last 90 days. A view downloads at most 40 forms; `filings_not_loaded` counts the rest, which later views load
+
 ### Research simulations — `/api/v1/experiments`
 
 Off by default. Every route returns `404` until `RESEARCH_WORKBENCH_ENABLED=true`, so the feature can be switched off again without touching saved data. ADR-0008 sets the boundary: long-only, unlevered simulations of three fixed templates (`buy_and_hold`, `sma_crossover`, `momentum_top_k`) over at most 50 symbols and a benchmark ETF, end of day, at most ten years.
