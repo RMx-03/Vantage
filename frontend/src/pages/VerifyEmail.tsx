@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { Logo } from '../components/ui';
 import { resendVerification, verifyEmail } from '../lib/authClient';
 
 // Verification tokens are single-use, so each one is sent to the server at most
@@ -100,8 +101,8 @@ export default function VerifyEmail() {
 
         <div className="bg-surface-container border border-surface-variant p-8 md:p-12 relative overflow-hidden group">
           <div className="text-center mb-10 relative z-10">
-            <h1 className="font-headline font-bold text-3xl tracking-tighter text-on-surface mb-2 uppercase">
-              Vantage
+            <h1 className="text-3xl text-on-surface mb-2 uppercase">
+              <Logo />
             </h1>
             <p className="font-label text-sm text-on-surface-variant tracking-wider uppercase opacity-80">
               Email Verification
