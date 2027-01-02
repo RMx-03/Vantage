@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { Logo } from '../components/ui';
 import { forgotPassword, resendVerification } from '../lib/authClient';
 
 type Mode = 'login' | 'register';
@@ -118,8 +119,8 @@ export default function Auth() {
 
           {/* Header */}
           <div className="text-center mb-10 relative z-10">
-            <h1 className="font-headline font-bold text-3xl tracking-tighter text-on-surface mb-2 uppercase">
-              Vantage
+            <h1 className="text-3xl text-on-surface mb-2 uppercase">
+              <Logo />
             </h1>
             <p className="font-label text-sm text-on-surface-variant tracking-wider uppercase opacity-80">
               Authenticate to initialize terminal.

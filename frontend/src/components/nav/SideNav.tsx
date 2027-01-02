@@ -1,6 +1,7 @@
 import { NavLink } from 'react-router-dom';
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { Logo, LogoMark } from '../ui';
 import { SETTINGS, navItems, type NavItem } from './navItems';
 
 const ICON_BUTTON =
@@ -47,8 +48,8 @@ export default function SideNav({ collapsed, onToggle }: { collapsed: boolean; o
         collapsed ? 'w-14' : 'w-52'
       }`}
     >
-      <div className={`flex items-center h-14 shrink-0 ${collapsed ? 'justify-center' : 'justify-between pl-4 pr-2'}`}>
-        {!collapsed && <span className="font-headline text-base font-bold tracking-tight text-on-surface">Vantage</span>}
+      <div className={`flex items-center shrink-0 ${collapsed ? 'flex-col gap-2 pt-4 pb-2' : 'h-14 justify-between pl-4 pr-2'}`}>
+        {collapsed ? <LogoMark className="h-4 text-on-surface" /> : <Logo className="text-base text-on-surface" />}
         <button
           type="button"
           onClick={onToggle}

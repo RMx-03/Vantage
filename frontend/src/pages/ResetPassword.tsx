@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { Link, useSearchParams } from 'react-router-dom';
+import { Logo } from '../components/ui';
 import { resetPassword } from '../lib/authClient';
 
 export default function ResetPassword() {
@@ -59,8 +60,8 @@ export default function ResetPassword() {
 
         <div className="bg-surface-container border border-surface-variant p-8 md:p-12 relative overflow-hidden group">
           <div className="text-center mb-10 relative z-10">
-            <h1 className="font-headline font-bold text-3xl tracking-tighter text-on-surface mb-2 uppercase">
-              Vantage
+            <h1 className="text-3xl text-on-surface mb-2 uppercase">
+              <Logo />
             </h1>
             <p className="font-label text-sm text-on-surface-variant tracking-wider uppercase opacity-80">
               Reset Security Credential

@@ -1,5 +1,6 @@
 import { motion, useReducedMotion } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
+import { Logo } from '../components/ui';
 
 export default function Landing() {
     const navigate = useNavigate();
@@ -15,7 +16,7 @@ export default function Landing() {
             {/* TopNavBar */}
             <nav className="bg-[#0e0e0e] border-b border-[#191a1a] fixed top-0 left-0 right-0 z-50">
                 <div className="flex justify-between items-center py-6 w-full max-w-2xl mx-auto px-6">
-                    <span className="text-2xl font-bold tracking-tighter text-[#c6c6c7] font-headline">Vantage</span>
+                    <Logo className="text-2xl text-primary" />
                     <div className="flex items-center gap-6">
                         <button 
                             onClick={() => navigate('/app')}
