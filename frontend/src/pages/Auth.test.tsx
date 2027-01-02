@@ -12,9 +12,9 @@ vi.mock('../context/AuthContext', () => ({
   useAuth: () => ({ signIn, signUp, user: null, loading: false }),
 }));
 
-const renderAuth = () =>
+const renderAuth = (state?: { mode: 'register' }) =>
   render(
-    <MemoryRouter initialEntries={['/auth']}>
+    <MemoryRouter initialEntries={[{ pathname: '/auth', state }]}>
       <Routes>
         <Route path="/auth" element={<Auth />} />
         <Route path="/" element={<h1>Landing destination</h1>} />
@@ -66,6 +66,11 @@ describe('login mode', () => {
 });
 
 describe('register mode', () => {
+  it('opens first when the link that led here asked for it', () => {
+    renderAuth({ mode: 'register' });
+    expect(screen.getByRole('button', { name: /^create account$/i })).toHaveAttribute('type', 'submit');
+  });
+
   it('registers and shows the generic confirmation', async () => {
     signUp.mockResolvedValueOnce(undefined);
     renderAuth();

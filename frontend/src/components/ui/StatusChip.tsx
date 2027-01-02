@@ -26,14 +26,19 @@ const VARIANTS: Record<string, { label: string; className: string }> = {
 export default function StatusChip({
   status,
   label,
+  large = false,
 }: {
   status: ResearchStatus | 'unknown' | null;
   label?: string;
+  /** For the public page, where text is set at reading size. */
+  large?: boolean;
 }) {
   const variant = VARIANTS[status ?? 'unknown'] ?? VARIANTS.unknown;
   return (
     <span
-      className={`inline-flex items-center border px-3 py-1 font-label text-[10px] uppercase tracking-widest ${variant.className}`}
+      className={`inline-flex items-center border font-label uppercase tracking-widest ${
+        large ? 'px-3.5 py-1.5 text-xs' : 'px-3 py-1 text-[10px]'
+      } ${variant.className}`}
     >
       {label ?? variant.label}
     </span>

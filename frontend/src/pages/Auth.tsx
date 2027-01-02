@@ -10,10 +10,10 @@ type Mode = 'login' | 'register';
 
 export default function Auth() {
   const navigate = useNavigate();
-  const { state } = useLocation() as { state: { info?: string } | null };
+  const { state } = useLocation() as { state: { info?: string; mode?: Mode } | null };
   const { signIn, signUp } = useAuth();
   const prefersReducedMotion = useReducedMotion();
-  const [mode, setMode] = useState<Mode>('login');
+  const [mode, setMode] = useState<Mode>(state?.mode ?? 'login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);

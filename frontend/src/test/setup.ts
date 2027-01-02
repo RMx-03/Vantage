@@ -10,3 +10,16 @@ afterEach(() => {
   // Per-tab UI state (lib/sessionState) must not leak from one test into the next.
   sessionStorage.clear()
 })
+
+// jsdom has no layout, so everything counts as in view.
+globalThis.IntersectionObserver = class {
+  private readonly report: IntersectionObserverCallback
+  constructor(report: IntersectionObserverCallback) {
+    this.report = report
+  }
+  observe(target: Element) {
+    this.report([{ isIntersecting: true, target } as IntersectionObserverEntry], this as unknown as IntersectionObserver)
+  }
+  unobserve() {}
+  disconnect() {}
+} as unknown as typeof IntersectionObserver

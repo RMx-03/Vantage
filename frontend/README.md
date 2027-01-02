@@ -57,7 +57,7 @@ Results use only the backend contract states: `informational`, `review`, `insuff
 
 | Path | View |
 |---|---|
-| `/` | Landing |
+| `/` | Landing: what Vantage does, shown on an invented company (`src/features/landing/exampleRun.ts`), never on real prices |
 | `/auth` | Sign in / register; forgot password and resend verification |
 | `/verify-email` | Confirms the token from a verification email |
 | `/reset-password` | Sets a new password from a reset email |

@@ -1252,7 +1252,7 @@ test('Back never leaves the app: from its first page, or after a reload, it goes
   await page.goto(run);
   await expect(page.getByRole('heading', { level: 1, name: 'MS', exact: true })).toBeVisible();
   await page.goto('/');
-  await page.getByRole('button', { name: 'Launch Terminal' }).click();
+  await page.getByRole('banner').getByRole('link', { name: 'Open Vantage' }).click();
   await expect(page).toHaveURL(new RegExp(`${run}$`));
   await back.click();
   await expect(home).toBeVisible();
