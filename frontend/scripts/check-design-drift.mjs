@@ -14,11 +14,10 @@ const ALLOWED_HEX = new Set([
   '#000000', '#0e0e0e', '#131313', '#191a1a', '#252626', '#484848', '#c6c6c7',
 ]);
 
-// The landing and auth pages predate phase 1, are part of the approved main
-// design, and use a deliberate glow treatment the terminal shell does not.
-// They are outside this restoration's scope. Remove an entry here only
-// alongside reskinning that page.
-const EXCLUDED = ['src/pages/Landing.tsx', 'src/pages/Auth.tsx'];
+// The auth page predates phase 1, is part of the approved main design, and uses
+// a deliberate glow treatment the terminal shell does not. It is outside this
+// restoration's scope. Remove the entry here only alongside reskinning the page.
+const EXCLUDED = ['src/pages/Auth.tsx'];
 
 const RULES = [
   {

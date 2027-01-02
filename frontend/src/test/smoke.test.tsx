@@ -5,6 +5,6 @@ import App from '../App'
 describe('application shell', () => {
   it('renders the Vantage landing page', () => {
     render(<App />)
-    expect(screen.getByText('Vantage')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: /stock research you can check/i })).toBeInTheDocument()
   })
 })

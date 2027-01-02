@@ -131,6 +131,25 @@ html {
     overflow: hidden;
 }
 
+/* The app scrolls inside its panels; the landing page scrolls as a document, so the keyboard,
+   in-page links and a phone's address bar work as on any page. */
+html:has([data-document-scroll]) {
+    scroll-padding-top: 72px;
+}
+
+html:has([data-document-scroll]),
+html:has([data-document-scroll]) body,
+html:has([data-document-scroll]) #root {
+    height: auto;
+    overflow: visible;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    html:has([data-document-scroll]) {
+        scroll-behavior: smooth;
+    }
+}
+
 /* Scrollbars: square and thin, with a transparent track so the bar sits on any
    surface (page, panel, drawer, table). The thumb is inset by a transparent border. */
 ::-webkit-scrollbar {
